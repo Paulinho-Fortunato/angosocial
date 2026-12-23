@@ -260,6 +260,42 @@ export const IconWand = (p: P) => (
   </svg>
 );
 
+export const IconPalette = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.7-1.4.2-3 2-3H18a3 3 0 0 0 3-3c0-5-4-10-9-10Z" />
+    <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="8" r="1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconDroplet = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3.5S5.5 11 5.5 15.2a6.5 6.5 0 0 0 13 0C18.5 11 12 3.5 12 3.5Z" />
+  </svg>
+);
+
+export const IconChart = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 4v15.5h16.5" />
+    <path d="M8.5 16v-4M12.5 16V8M16.5 16v-6.5" />
+  </svg>
+);
+
+export const IconDots = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconCircle = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="8" />
+  </svg>
+);
+
 export const IconHeart = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 20s-7.5-4.6-7.5-10A4.5 4.5 0 0 1 12 7.6 4.5 4.5 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" />

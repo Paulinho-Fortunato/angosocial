@@ -22,14 +22,18 @@ import { cn, FORMATS, STATUS_META } from "@/lib/utils";
 import type { Brand, CanvasDoc, CanvasElement, Post, PostStatus } from "@/lib/types";
 import {
   IconChevronDown,
+  IconCircle,
   IconCopy,
+  IconDots,
   IconDownload,
+  IconDroplet,
   IconEye,
   IconImage,
   IconGrid,
   IconLayers,
   IconList,
   IconMessage,
+  IconPalette,
   IconRedo,
   IconSquare,
   IconSparkle,
@@ -38,6 +42,7 @@ import {
   IconType,
   IconUndo,
   IconVerified,
+  IconWand,
   IconX,
 } from "@/components/icons";
 
@@ -249,11 +254,20 @@ export function Editor({ post }: { post: Post }) {
   const [resizeBusy, setResizeBusy] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [imageToolOpen, setImageToolOpen] = useState(false);
-  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  /** Menus flutuantes da toolbar ("Formas" / "Mais"), com posição
+   * calculada a partir do botão clicado (fixed, fora do contentor
+   * com scroll horizontal que os cortaria). */
+  const [openMenu, setOpenMenu] = useState<null | "shapes" | "more">(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [brand, setBrand] = useState<Brand | null>(null);
   const [textOverflow, setTextOverflow] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const panelScrollRef = useRef<HTMLDivElement>(null);
+  /** Zoom definido manualmente pelo utilizador (-/+): quando true, o
+   * ajuste automático ao ecrã não volta a interferir. */
+  const userZoomedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -265,6 +279,76 @@ export function Editor({ post }: { post: Post }) {
 
   // cores da marca activa ficam à frente da paleta em todos os seletores
   const brandPalette = brand ? [brand.primary_color, brand.secondary_color, brand.accent_color] : null;
+
+  /** Zoom por omissão: ajustar apenas pela LARGURA (sem passar os
+   * 100%). A altura faz scroll na área do canvas — ajustar também
+   * pela altura encolhia o canvas para valores ilegíveis (25%)
+   * sempre que o painel inferior abria em ecrãs pequenos. */
+  const fitZoom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const availW = el.clientWidth - padX;
+    if (availW <= 0) return;
+    const bw = post.height > post.width ? 360 : 560;
+    const fit = Math.min(availW / bw, 1);
+    setZoom(Math.max(0.35, Math.round(fit * 100) / 100));
+  }, [post.height, post.width]);
+
+  function zoomBy(delta: number) {
+    userZoomedRef.current = true;
+    setZoom((z) => Math.min(2, Math.max(0.5, +(z + delta).toFixed(2))));
+  }
+
+  function resetZoomFit() {
+    userZoomedRef.current = false;
+    fitZoom();
+  }
+
+  /** Abre/fecha um menu da toolbar posicionado junto ao botão:
+   * em ecrãs largos abre para a direita da rail; nos restantes,
+   * por baixo da barra (sem sair do ecrã à direita). */
+  function toggleMenu(kind: "shapes" | "more", e: React.MouseEvent<HTMLButtonElement>) {
+    if (openMenu === kind) {
+      setOpenMenu(null);
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    const desktop = window.innerWidth >= 1024;
+    const panelW = 256;
+    setMenuPos({
+      top: desktop ? r.top : r.bottom + 6,
+      left: desktop ? r.right + 6 : Math.max(12, Math.min(r.left, window.innerWidth - panelW - 12)),
+    });
+    setOpenMenu(kind);
+  }
+
+  // novo formato/dimensões → volta a valer o ajuste automático
+  useEffect(() => {
+    userZoomedRef.current = false;
+  }, [post.height, post.width]);
+
+  // ajuste inicial e sempre que o espaço do canvas mudar (rotação,
+  // redimensionamento, abrir/fechar o painel em ecrãs pequenos)
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const apply = () => {
+      if (!userZoomedRef.current) fitZoom();
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fitZoom]);
+
+  // a posição fixed dos menus deixaria de corresponder ao botão
+  useEffect(() => {
+    const onResize = () => setOpenMenu(null);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     loadFontLinks();
@@ -465,7 +549,8 @@ export function Editor({ post }: { post: Post }) {
         setSel(copy.id);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
         e.preventDefault();
-        setZoom(1);
+        userZoomedRef.current = false;
+        fitZoom();
       } else if (selected && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
         e.preventDefault();
         beginHistory();
@@ -481,11 +566,12 @@ export function Editor({ post }: { post: Post }) {
         toast.push("Elemento removido");
       } else if (e.key === "Escape") {
         setSel(null);
+        setOpenMenu(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sel, selected, undo, redo, beginHistory, setDoc, updateEl, setZoom, toast]);
+  }, [sel, selected, undo, redo, beginHistory, setDoc, updateEl, fitZoom, toast]);
 
   /* ——— medir overflow do texto selecionado ——— */
   useEffect(() => {
@@ -947,19 +1033,25 @@ export function Editor({ post }: { post: Post }) {
     { key: "select", label: "Selecionar", icon: <CursorIcon />, action: () => setSel(null) },
     { key: "text", label: "Texto", icon: <IconType width={18} height={18} />, action: () => addElement("text") },
     { key: "image", label: "Imagem", icon: <IconImage width={18} height={18} /> },
-    { key: "imagem-tools", label: "Ferramentas de imagem", icon: <IconSparkle width={18} height={18} />, action: () => setImageToolOpen(true) },
-    { key: "shapes", label: "Formas", icon: <IconSquare width={18} height={18} />, action: () => setShapeMenuOpen((v) => !v) },
+    { key: "imagem-tools", label: "Ferramentas de imagem", icon: <IconWand width={18} height={18} />, action: () => setImageToolOpen(true) },
+    { key: "shapes", label: "Formas", icon: <IconSquare width={18} height={18} /> },
     { key: "logo", label: "Logótipo", icon: <IconStar width={18} height={18} />, action: addLogo },
     { key: "qr", label: "Código QR", icon: <QrIcon />, action: () => setQrOpen(true) },
-    { key: "palette", label: "Paletas de cor", icon: <IconSparkle width={18} height={18} />, action: () => setPaletteOpen(true) },
+    { key: "palette", label: "Paletas de cor", icon: <IconPalette width={18} height={18} />, action: () => setPaletteOpen(true) },
     { key: "ai", label: "AngoSocial AI", icon: <IconSparkle width={18} height={18} />, action: () => setAiOpen(true) },
     { key: "analyse", label: "Analisador de conteúdo", icon: <AnalyseIcon />, action: () => setAnalyseOpen(true) },
     { key: "caption", label: "Gerador de legendas", icon: <IconMessage width={18} height={18} />, action: () => setCaptionToolOpen(true) },
     { key: "carousel", label: "Criador de carrosséis", icon: <IconLayers width={18} height={18} />, action: () => setCarouselToolOpen(true) },
     { key: "infographic", label: "Criador de infográficos", icon: <IconList width={18} height={18} />, action: () => setInfoToolOpen(true) },
     { key: "resize", label: "Redimensionamento inteligente", icon: <IconGrid width={18} height={18} />, action: () => setResizeOpen(true) },
-    { key: "bg", label: "Fundo", icon: <PaletteIcon />, action: () => { setSel(null); setTab("props"); } },
+    { key: "bg", label: "Fundo", icon: <IconDroplet width={18} height={18} />, action: () => { setSel(null); setTab("props"); setPanelOpen(true); } },
   ];
+
+  // toolbar compacta: só o essencial fica visível; o resto vive no
+  // menu "Mais" (com etiquetas, para não depender de tooltip)
+  const PRIMARY_TOOL_KEYS = ["select", "text", "image", "shapes", "logo", "qr", "bg"];
+  const primaryTools = tools.filter((t) => PRIMARY_TOOL_KEYS.includes(t.key));
+  const secondaryTools = tools.filter((t) => !PRIMARY_TOOL_KEYS.includes(t.key));
 
   async function createQr() {
     const text = qrText.trim();
@@ -1015,7 +1107,7 @@ export function Editor({ post }: { post: Post }) {
         />
         <span
           className={cn(
-            "text-xs font-semibold hidden sm:inline",
+            "text-xs font-semibold hidden md:inline",
             saveState === "saved" ? "text-ok" : saveState === "error" ? "text-bad" : "text-ink-2"
           )}
           role={saveState === "error" ? "alert" : "status"}
@@ -1051,9 +1143,9 @@ export function Editor({ post }: { post: Post }) {
           </div>
         </details>
 
-        <Stamp status={status} key={status} className="stamp-settle hidden sm:inline-flex" />
+        <Stamp status={status} key={status} className="stamp-settle hidden lg:inline-flex" />
 
-        <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }} className="hidden sm:inline-flex">
+        <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }} className="hidden md:inline-flex">
           Pré-visualizar
         </Button>
 
@@ -1116,23 +1208,85 @@ export function Editor({ post }: { post: Post }) {
 
       {/* corpo — em <lg: ferramentas (auto) / canvas (única região com scroll) / gaveta (auto) */}
       <div className="flex-1 min-h-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] lg:grid-cols-[3.5rem_1fr_18.5rem] lg:grid-rows-none">
-        {/* ferramentas */}
+        {/* ferramentas — compacta: primárias visíveis + menu "Mais".
+            Os popovers são fixed (posicionados pela toggleMenu) porque
+            esta fila tem scroll horizontal em <lg e os cortaria. */}
         <div className="lg:border-r border-border bg-surface flex lg:flex-col gap-1 p-1.5 overflow-x-auto lg:overflow-visible border-b lg:border-b-0">
-          {tools.map((t) => (
+          {primaryTools.map((t) => (
             <button
               key={t.key}
-              onClick={t.key === "image" ? () => fileRef.current?.click() : t.action}
+              onClick={
+                t.key === "image"
+                  ? () => fileRef.current?.click()
+                  : t.key === "shapes"
+                    ? (e) => toggleMenu("shapes", e)
+                    : t.action
+              }
               title={t.label}
               aria-label={t.label}
-              className="w-10 h-10 shrink-0 rounded-[10px] grid place-items-center text-ink-2 hover:bg-surface-2 hover:text-ink transition-colors"
+              aria-expanded={t.key === "shapes" ? openMenu === "shapes" : undefined}
+              aria-haspopup={t.key === "shapes" ? "true" : undefined}
+              className={`w-10 h-10 shrink-0 rounded-[10px] grid place-items-center transition-colors ${
+                t.key === "shapes" && openMenu === "shapes"
+                  ? "bg-primary-soft text-primary"
+                  : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+              }`}
             >
               {t.icon}
             </button>
           ))}
-          {shapeMenuOpen && (
-            <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-surface-2 p-1" role="group" aria-label="Adicionar forma">
-              <button type="button" onClick={() => { addElement("rect"); setShapeMenuOpen(false); }} className="rounded-md px-2 py-1 text-xs font-semibold hover:bg-surface" aria-label="Adicionar retângulo">▭ Rectângulo</button>
-              <button type="button" onClick={() => { addElement("ellipse"); setShapeMenuOpen(false); }} className="rounded-md px-2 py-1 text-xs font-semibold hover:bg-surface" aria-label="Adicionar elipse">◯ Elipse</button>
+          <button
+            onClick={(e) => toggleMenu("more", e)}
+            title="Mais ferramentas"
+            aria-label="Mais ferramentas"
+            aria-expanded={openMenu === "more"}
+            aria-haspopup="menu"
+            className={`w-10 h-10 shrink-0 rounded-[10px] grid place-items-center transition-colors ${
+              openMenu === "more"
+                ? "bg-primary-soft text-primary"
+                : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+            }`}
+          >
+            <IconDots width={18} height={18} />
+          </button>
+
+          {openMenu === "shapes" && (
+            <div
+              className="fixed z-50 flex w-64 max-w-[calc(100vw-1.5rem)] gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[var(--shadow-lift)]"
+              style={{ top: menuPos.top, left: menuPos.left }}
+              role="group"
+              aria-label="Adicionar forma"
+            >
+              <button type="button" onClick={() => { addElement("rect"); setOpenMenu(null); }} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-ink hover:bg-surface-2" aria-label="Adicionar retângulo">
+                <IconSquare width={16} height={16} /> Rectângulo
+              </button>
+              <button type="button" onClick={() => { addElement("ellipse"); setOpenMenu(null); }} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-ink hover:bg-surface-2" aria-label="Adicionar elipse">
+                <IconCircle width={16} height={16} /> Elipse
+              </button>
+            </div>
+          )}
+
+          {openMenu === "more" && (
+            <div
+              className="fixed z-50 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-surface p-1.5 shadow-[var(--shadow-lift)]"
+              style={{ top: menuPos.top, left: menuPos.left }}
+              role="menu"
+              aria-label="Mais ferramentas"
+            >
+              {secondaryTools.map((t) => (
+                <button
+                  key={t.key}
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    t.action?.();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-ink hover:bg-surface-2"
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink-2">{t.icon}</span>
+                  {t.label}
+                </button>
+              ))}
             </div>
           )}
           <input
@@ -1152,7 +1306,7 @@ export function Editor({ post }: { post: Post }) {
         </div>
 
         {/* canvas + páginas do carrossel */}
-        <div className="min-h-0 flex flex-col">
+        <div className="relative min-h-0 flex flex-col">
           <div className="shrink-0 flex items-center gap-2 border-b border-border bg-surface px-3 py-2 overflow-x-auto">
             <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-ink-2">
               {allPages.length > 1 ? `Carrossel · ${allPages.length}` : "Páginas"}
@@ -1232,12 +1386,16 @@ export function Editor({ post }: { post: Post }) {
           </div>
 
           <div
-            className="min-h-0 flex-1 overflow-auto bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex items-start justify-center"
-            onPointerDown={() => setSel(null)}
+            ref={scrollRef}
+            className="min-h-0 flex-1 overflow-auto bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex"
+            onPointerDown={() => {
+              setSel(null);
+              setOpenMenu(null);
+            }}
           >
           <div
             ref={wrapRef}
-            className="editor-canvas relative shadow-[var(--shadow-card)] ring-1 ring-border"
+            className="editor-canvas relative m-auto shadow-[var(--shadow-card)] ring-1 ring-border"
             style={{ width: Math.round(baseW * zoom), flexShrink: 0, "--editor-canvas-width": `${Math.round(baseW * zoom)}px` } as React.CSSProperties}
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -1301,13 +1459,40 @@ export function Editor({ post }: { post: Post }) {
             })}
           </div>
           </div>
+
+          {/* zoom — dentro da coluna do canvas para nunca cobrir o painel */}
+          <div className="flex absolute bottom-3 right-3 items-center gap-1 bg-surface border border-border rounded-full px-1.5 py-1 shadow-[var(--shadow-card)] z-20">
+            <button
+              onClick={resetZoomFit}
+              className="h-7 rounded-full px-2 text-[11px] font-bold text-ink-2 hover:bg-surface-2 hover:text-ink"
+              aria-label="Ajustar zoom ao ecrã"
+              title="Ajustar ao ecrã"
+            >
+              Ajustar
+            </button>
+            <button
+              onClick={() => zoomBy(-0.15)}
+              className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+              aria-label="Diminuir zoom"
+            >
+              −
+            </button>
+            <span className="tnum text-xs font-bold w-11 text-center">{Math.round(zoom * 100)}%</span>
+            <button
+              onClick={() => zoomBy(0.15)}
+              className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+              aria-label="Aumentar zoom"
+            >
+              +
+            </button>
+          </div>
         </div>
 
         {/* painel direito — gaveta inferior em <lg, colapsável */}
         <aside
           className={cn(
-            "border-t lg:border-t-0 lg:border-l border-border bg-surface flex flex-col min-h-0",
-            panelOpen && "max-lg:max-h-[45vh]"
+            "border-t lg:border-t-0 lg:border-l border-border bg-surface flex flex-col min-h-0 overflow-hidden",
+            panelOpen && "max-lg:max-h-[55dvh]"
           )}
         >
           <div className="flex border-b border-border shrink-0">
@@ -1323,9 +1508,10 @@ export function Editor({ post }: { post: Post }) {
                 onClick={() => {
                   setTab(k);
                   setPanelOpen(true);
+                  panelScrollRef.current?.scrollTo({ top: 0 });
                 }}
                 className={cn(
-                  "flex-1 py-2.5 text-xs font-bold border-b-2 -mb-px transition-colors",
+                  "flex-1 min-w-0 truncate px-1 py-2.5 text-xs font-bold border-b-2 -mb-px transition-colors",
                   tab === k
                     ? "border-primary text-primary"
                     : "border-transparent text-ink-2 hover:text-ink"
@@ -1357,7 +1543,10 @@ export function Editor({ post }: { post: Post }) {
             </button>
           </div>
 
-          <div className={cn("flex-1 overflow-y-auto p-4 space-y-4", !panelOpen && "max-lg:hidden")}>
+          <div
+            ref={panelScrollRef}
+            className={cn("flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4", !panelOpen && "max-lg:hidden")}
+          >
             {tab === "props" && (
               <PropsPanel
                 selected={selected}
@@ -1578,25 +1767,6 @@ export function Editor({ post }: { post: Post }) {
         </aside>
       </div>
 
-      {/* zoom */}
-      <div className="flex absolute bottom-20 right-3 lg:bottom-5 lg:right-[19.5rem] items-center gap-1 bg-surface border border-border rounded-full px-1.5 py-1 shadow-[var(--shadow-card)] z-20">
-        <button
-          onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
-          className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
-          aria-label="Diminuir zoom"
-        >
-          −
-        </button>
-        <span className="tnum text-xs font-bold w-11 text-center">{Math.round(zoom * 100)}%</span>
-        <button
-          onClick={() => setZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))}
-          className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
-          aria-label="Aumentar zoom"
-        >
-          +
-        </button>
-      </div>
-
       {/* pré-visualização */}
       {qrOpen && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onClick={() => setQrOpen(false)}>
@@ -1804,7 +1974,7 @@ export function Editor({ post }: { post: Post }) {
 
       {paletteOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-ink/60 grid place-items-center p-4"
+          className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4"
           onClick={() => setPaletteOpen(false)}
         >
           <div
@@ -1925,7 +2095,7 @@ export function Editor({ post }: { post: Post }) {
       )}
       {previewOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-ink/60 grid place-items-center p-4"
+          className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4"
           onClick={() => setPreviewOpen(false)}
         >
           <div
@@ -1954,7 +2124,7 @@ export function Editor({ post }: { post: Post }) {
                     onClick={() => setPreviewIdx((i) => Math.max(0, i - 1))}
                     disabled={previewIdx === 0}
                     aria-label="Página anterior"
-                    className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-ink/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
+                    className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
                   >
                     ‹
                   </button>
@@ -1962,7 +2132,7 @@ export function Editor({ post }: { post: Post }) {
                     onClick={() => setPreviewIdx((i) => Math.min(allPages.length - 1, i + 1))}
                     disabled={previewIdx === allPages.length - 1}
                     aria-label="Página seguinte"
-                    className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-ink/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
+                    className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
                   >
                     ›
                   </button>
@@ -2762,25 +2932,6 @@ function CircleIcon() {
   return (
     <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
       <circle cx="12" cy="12" r="8" />
-    </svg>
-  );
-}
-function PaletteIcon() {
-  return (
-    <svg
-      width={18}
-      height={18}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.7-1.4.2-3 2-3H18a3 3 0 0 0 3-3c0-5-4-10-9-10Z" />
-      <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
-      <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
-      <circle cx="15.5" cy="8" r="1" fill="currentColor" stroke="none" />
     </svg>
   );
 }

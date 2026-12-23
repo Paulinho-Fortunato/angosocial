@@ -106,7 +106,7 @@ export function AiTool({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-ink/60 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4" onClick={onClose}>
       <div
         className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-[16px] bg-surface shadow-2xl"
         onClick={(e) => e.stopPropagation()}

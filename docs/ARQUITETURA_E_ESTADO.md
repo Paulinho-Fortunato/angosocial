@@ -164,3 +164,54 @@ deployment `dpl_3BsnoJNPamXJKcC75pdaVbjdhZo2`, branch de produção `main`).
   (preview da Vercel: remover fundo de uma imagem em
   `/imagem` ou no editor) antes do merge — a remoção tem fallback por
   cor, pelo que uma regressão do modelo degradaria em silêncio.
+
+## Actualização 2026-12-23 (3) — bugs visuais do teste de ecrã
+
+Reportados a partir de capturas reais (landing + editor em telefone, tablet e desktop):
+
+- **CTA final da landing ilegível no tema escuro**: o cartão usava
+  `bg-ink text-white`, mas `--ink` inverte no tema escuro (passa a quase
+  branco) e o texto branco desaparecia. Corrigido para `bg-[#172033]`
+  fixo (sombra + anel subtil). Mesma causa-raiz nos overlays
+  `bg-ink/60|40|55` (modais, gaveta mobile, setas do carrossel), agora
+  `bg-black/*`. Os pares `bg-ink text-bg` (inversão intencional) não
+  foram tocados.
+- **Ícones iguais na barra de ferramentas do editor**: Ferramentas de
+  imagem, Paletas de cor e AngoSocial AI usavam todos o `IconSparkle`.
+  Agora: imagem → `IconWand`, paletas → novo `IconPalette`, AI mantém
+  o sparkle, Fundo → novo `IconDroplet` (a paleta local foi promovida
+  para `icons.tsx`). Na sidebar da app, Analytics repetia o `IconZap`
+  de Ideias → novo `IconChart`.
+- **Editor em ecrãs pequenos**: o canvas entrava sempre a 100%
+  (ex.: Story 360×640) e obrigava a scroll nos dois eixos no telemóvel;
+  a píldora de zoom (`bottom-20` absoluta) cobria as tabs do painel
+  inferior. Agora o zoom ajusta-se automaticamente à área visível
+  (ResizeObserver, até 100%) enquanto o utilizador não fizer zoom
+  manual (-/+); botão **Ajustar** e Ctrl+0 repõem o encaixe. A píldora
+  vive dentro da coluna do canvas (`bottom-3 right-3`) e o canvas
+  centra com `m-auto` (centra quando cabe; scroll correcto quando
+  não cabe, sem cortar a borda esquerda). Cabeçalho: estado guardado
+  só em `md+`, carimbo só em `lg+`, Pré-visualizar só em `md+`
+  (o Exportar já não é espremido em tablet).
+
+### Correcções após teste no telemóvel (capturas do utilizador)
+
+- **Ferramenta Formas "não funcionava"**: o menu Rectângulo/Elipse era
+  inserido no fim da fila horizontal de ferramentas — fora do ecrã,
+  depois de 15 botões. Agora é um popover `fixed` junto ao botão
+  (por baixo da barra em <lg, à direita da rail em lg), com ícones
+  SVG em vez de glifos Unicode.
+- **Toolbar compacta**: visíveis apenas Selecionar, Texto, Imagem,
+  Formas, Logótipo, Código QR e Fundo; as restantes 8 ferramentas
+  vivem no menu **Mais** (•••) com icon + etiqueta — em telemóvel já
+  não é preciso fazer scroll horizontal para chegar ao Fundo.
+- **Painel Propriedades/Camadas/Legenda não rolava**: faltava
+  `min-h-0` no contentor rolável (`flex-1 overflow-y-auto`), pelo que
+  o conteúdo transbordava para fora do ecrã em vez de rolar por
+  dentro. Corrigido (+ `overscroll-contain`, painel até 55dvh em
+  telemóvel, scroll repõe no topo ao mudar de tab; Fundo abre o
+  painel já expandido).
+- **Zoom automático encolhia para 25%**: ajustar pela altura fazia o
+  canvas ficar ilegível sempre que o painel abria. O ajuste por
+  omissão passa a ser só pela **largura** (a altura rola na área do
+  canvas, como no desktop).
