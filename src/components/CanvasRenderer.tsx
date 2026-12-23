@@ -1,4 +1,5 @@
 import type { CanvasDoc, CanvasElement } from "@/lib/types";
+import { getGraphic } from "@/lib/graphics";
 import { IconVerified } from "@/components/icons";
 
 /**
@@ -126,6 +127,27 @@ function Shape({
             filter: el.filter || undefined,
           }}
         />
+      </div>
+    );
+  }
+
+  if (el.type === "graphic") {
+    const g = getGraphic(el.graphic);
+    if (!g) return null;
+    return (
+      <div style={{ ...base, overflow: "visible" }}>
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 24 24"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+          style={{ display: "block" }}
+        >
+          {g.paths.map((d, i) => (
+            <path key={i} d={d} fill={el.fill ?? "#FF6B4A"} />
+          ))}
+        </svg>
       </div>
     );
   }

@@ -1,5 +1,6 @@
 import type { CanvasDoc } from "./types";
 import { VERIFIED_SEAL_PATH } from "./types";
+import { getGraphic } from "./graphics";
 
 /**
  * Desenha um documento de canvas numa canvas real a tamanho cheio
@@ -107,6 +108,19 @@ export async function renderToBlob(
       if (el.filter) ctx.filter = el.filter; // restabelece no ctx.restore() do fim do elemento
       const crop = el.crop ?? { zoom: 1, fx: 0.5, fy: 0.5 };
       drawCover(ctx, img, el.x, el.y, el.w, el.h, el.fit ?? "cover", crop);
+    } else if (el.type === "graphic") {
+      // mesma matemática do SVG no ecrã (preserveAspectRatio meet):
+      // escala pelo lado menor e centra a caixa de 24×24 no elemento
+      const g = getGraphic(el.graphic);
+      if (g) {
+        const s = Math.min(el.w, el.h) / 24;
+        ctx.save();
+        ctx.translate(el.x + (el.w - 24 * s) / 2, el.y + (el.h - 24 * s) / 2);
+        ctx.scale(s, s);
+        ctx.fillStyle = el.fill ?? "#FF6B4A";
+        for (const d of g.paths) ctx.fill(new Path2D(d));
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = el.fill ?? "#e5e7eb";
       if (el.type === "ellipse") {

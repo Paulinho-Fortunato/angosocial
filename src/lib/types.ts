@@ -9,7 +9,7 @@ export type PostStatus =
   | "arquivada"
   | "rejeitada";
 
-export type ElementType = "text" | "rect" | "image" | "ellipse" | "line";
+export type ElementType = "text" | "rect" | "image" | "ellipse" | "line" | "graphic";
 
 /** Sombra de texto (todos os valores em px do canvas). */
 export interface TextShadow {
@@ -69,6 +69,9 @@ export interface CanvasElement {
   // forma
   fill?: string;
   radius?: number;
+  // elemento gráfico da biblioteca (`src/lib/graphics.ts`): guarda só o id;
+  // os traçados vivem na biblioteca e são desenhados no ecrã e na exportação
+  graphic?: string;
   // imagem
   src?: string;
   fit?: "cover" | "contain";
