@@ -357,3 +357,75 @@ O autoguardado era obrigatório e contínuo. Agora:
   correrem em paralelo sobre o mesmo ficheiro (import, `fill` do
   `addGraphic` e o reset da pesquisa). Desde então: uma edição por
   mensagem a cada ficheiro, com confirmação por grep quando crítico.
+
+### Ronda 9 — fotos gratuitas no editor (Pexels) (PR #11, branch `arena/c3ecac8e-angosocial` a partir de `ffe82c0`)
+
+- Nova secção **"Fotos grátis (Pexels)"** no `ImageTool` do editor:
+  pesquisa (texto/Enter + atalhos Negócios/Praia/Comida/Natureza/Moda/
+  Café/Tecnologia/Fitness, rótulos PT com consulta EN), grelha de
+  miniaturas com crédito do fotógrafo, paginação "Carregar mais",
+  estados: a carregar (esqueletos), vazio, erro com nova tentativa e
+  **não configurado** (503) com instruções de activação.
+- Rota servidor `GET /api/stock?q=&page=` — chave **só no servidor**
+  (`PEXELS_API_KEY`, nunca `NEXT_PUBLIC_`); sem chave responde 503
+  `not-configured` sem inventar resultados. Normaliza para
+  `{photos:[{id,thumb,full,photographer,alt}], page, totalResults}`;
+  erros a montante → 502.
+- Inserção: clique carrega a foto (`crossOrigin="anonymous"` —
+  a CDN da Pexels serve `Access-Control-Allow-Origin: *`, tal como
+  `export-image`/`bg-remove` já assumem) e chama o `onInsertImage`
+  existente com o tamanho natural; o elemento guarda o URL estável
+  da CDN (sem inchar o documento JSON com data URLs).
+- **Activação (acção do utilizador, gratuita)**: registar chave em
+  pexels.com/api e adicionar `PEXELS_API_KEY` nas variáveis da Vercel
+  (e `.env.local` em testes locais), depois redeploy. Nome registado
+  em `.env.example` (sem valores).
+- Verificação: typecheck limpo, lint 0 erros, build com rota
+  `/api/stock` compilada. A pesquisa ao vivo só pode ser validada
+  com a chave presente (ambiente e CI não a têm) — estados sem
+  chave verificáveis na preview. Sem alterações à BD.
+- Fora desta ronda (pedidos registados, por ordem): edição do logo
+  oficial do site (aguarda activos/direcção do utilizador), modelos
+  por época/promoção com filtros na galeria inicial, e o fluxo de
+  convites de equipa — este último **não** toca produção sem
+  verificação prévia em staging (link privado sem email automático,
+  papéis por projecto, 409 para emails já registados; nunca testar
+  com destinatários reais a partir daqui).
+- Correcção pós-preview da ronda 9: a Pexels **pausou a emissão de
+  novas chaves** ("New API key issuance is currently paused", captura
+  do utilizador). A rota `/api/stock` passou a **cadeia de fontes**:
+  Pexels (só se `PEXELS_API_KEY` existir) → **Openverse** (sem chave,
+  licenças abertas; cache 1h porque o limite anónimo de pesquisa é
+  baixo) → **Wikimedia Commons** (sem chave, User-Agent descritivo,
+  cache 1h). Primeira fonte com HTTP OK vence (mesmo com zero
+  resultados); todas a falhar → 502. Resposta ganha `provider` +
+  `hasMore`; o editor credita a fonte real sob a grelha e o título
+  passou a só "Fotos grátis". Resultado: a funcionalidade **funciona
+  já sem qualquer chave**; a Pexels entra sozinha se/quando houver
+  chave. Shape da Openverse verificado contra a API real.
+
+### Logótipo — novo símbolo (apenas assets, commit separado no PR #11)
+
+- Inspecção prévia: existiam **duas identidades** — `public/logo.svg`
+  (e cópia em `src/app/icon.svg`): tile indigo com linhas finas, "A"
+  fino e barra coral minúscula (ilegível a 16–32px); e
+  `public/angosocial-app-icon.png` (favicon): gradiente
+  laranja/rosa/roxo com "A" curvo e bolha de partilha detalhados
+  (path AI, frágil a tamanhos pequenos e fora da paleta declarada).
+- Novo símbolo único (64×64, vectorial limpo, sem gradientes nem
+  linhas finas): tile indigo `#4F46E5` (mantido), "A" branco bold de
+  ápice plano com travessa, e **nó coral `#FF6B4A` integrado no ápice**
+  (ligação social; sobrevive a 24px). Desenhado e comparado em
+  variantes (_actual/V1/V2/V3/V4 e refinamentos) em folhas resvg
+  (fundos claro/escuro × 16/24/32/48/128px) antes de aplicar.
+- Arquivos substituídos (mesmos caminhos — zero alterações de código,
+  `alt=""` e wordmark HTML mantidos): `public/logo.svg`,
+  `src/app/icon.svg`, `public/angosocial-app-icon.png` (512px
+  gerado do SVG). Onde aparece: landing (2 cabeçalhos), login,
+  registo, recuperar, redefinir, sidebar da app (3 sítios) e favicon.
+- Reversão trivial: `git revert <commit-do-logo>` repõe os três
+  ficheiros do estado anterior (`ffe82c0`).
+- Publicação: **não integrada em produção sem pedido explícito**
+  (brief do utilizador). Nota: por a sessão estar ligada ao branch
+  do PR #11 (fotos), este commit viaja nesse PR até haver decisão;
+  o merge passa a publicar as duas frentes.

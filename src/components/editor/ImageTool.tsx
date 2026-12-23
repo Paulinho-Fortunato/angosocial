@@ -20,6 +20,26 @@ const FINISHES = [
   { key: "quente", css: "sepia(0.22) saturate(1.25)" },
 ];
 
+interface StockPhoto {
+  id: string;
+  thumb: string;
+  full: string;
+  photographer: string;
+  alt: string;
+}
+
+/** Atalhos de pesquisa (rótulo em PT, consulta em EN — a Pexels indexa melhor em inglês). */
+const STOCK_SUGGESTIONS = [
+  { label: "Negócios", q: "business" },
+  { label: "Praia", q: "beach" },
+  { label: "Comida", q: "food" },
+  { label: "Natureza", q: "nature" },
+  { label: "Moda", q: "fashion" },
+  { label: "Café", q: "coffee" },
+  { label: "Tecnologia", q: "technology" },
+  { label: "Fitness", q: "fitness" },
+];
+
 export function ImageTool({
   brand,
   selectedSrc,
@@ -41,6 +61,14 @@ export function ImageTool({
   const [factors, setFactors] = useState(2);
   const [variations, setVariations] = useState<{ label: string; url: string }[]>([]);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const [stockQuery, setStockQuery] = useState("");
+  const [stockPhotos, setStockPhotos] = useState<StockPhoto[]>([]);
+  const [stockPage, setStockPage] = useState(1);
+  const [stockHasMore, setStockHasMore] = useState(false);
+  const [stockProvider, setStockProvider] = useState<"pexels" | "openverse" | "wikimedia">("openverse");
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockState, setStockState] = useState<"idle" | "ready" | "empty" | "error" | "unconfigured">("idle");
+  const [insertingId, setInsertingId] = useState<string | null>(null);
 
   const hasSelection = Boolean(selectedSrc);
   const usingSelection = source === selectedSrc && hasSelection;
@@ -151,6 +179,52 @@ export function ImageTool({
     }
   }
 
+  async function searchStock(queryText: string, page = 1, append = false) {
+    const q = queryText.trim();
+    if (!q || stockLoading) return;
+    setStockLoading(true);
+    try {
+      const res = await fetch(`/api/stock?q=${encodeURIComponent(q)}&page=${page}`);
+      if (res.status === 503) {
+        setStockState("unconfigured");
+        setStockPhotos([]);
+        return;
+      }
+      if (!res.ok) throw new Error("bad");
+      const data = (await res.json()) as {
+        photos: StockPhoto[];
+        page: number;
+        hasMore: boolean;
+        provider: "pexels" | "openverse" | "wikimedia";
+      };
+      setStockPhotos((prev) => (append ? [...prev, ...data.photos] : data.photos));
+      setStockPage(data.page);
+      setStockHasMore(data.hasMore);
+      setStockProvider(data.provider);
+      setStockState(data.photos.length === 0 && !append ? "empty" : "ready");
+    } catch {
+      setStockState("error");
+    } finally {
+      setStockLoading(false);
+    }
+  }
+
+  function insertStock(photo: StockPhoto) {
+    if (insertingId !== null) return;
+    setInsertingId(photo.id);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      onInsertImage(photo.full, img.naturalWidth || 1200, img.naturalHeight || 900);
+      onClose();
+    };
+    img.onerror = () => {
+      onInsertImage(photo.full, 1200, 900);
+      onClose();
+    };
+    img.src = photo.full;
+  }
+
   async function insertVariation(url: string) {
     const canvas = await imageToCanvas(url);
     onInsertImage(url, canvas.width, canvas.height);
@@ -202,6 +276,124 @@ export function ImageTool({
                 onChange={(e) => pickFile(e.target.files?.[0])}
               />
             </label>
+          </div>
+
+          <div className="rounded-[12px] border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-extrabold">
+                Fotos grátis
+              </p>
+              <span className="text-[10px] font-semibold text-ink-2">pesquisar e inserir sem sair da app</span>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={stockQuery}
+                onChange={(e) => setStockQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") searchStock(stockQuery);
+                }}
+                placeholder="Pesquisar fotos… (ex.: beach, coffee, business)"
+                className="input min-w-0 flex-1"
+                aria-label="Pesquisar fotos gratuitas"
+              />
+              <Button size="sm" onClick={() => searchStock(stockQuery)} disabled={stockLoading || !stockQuery.trim()}>
+                Pesquisar
+              </Button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {STOCK_SUGGESTIONS.map((s) => (
+                <button
+                  key={s.q}
+                  onClick={() => {
+                    setStockQuery(s.q);
+                    searchStock(s.q);
+                  }}
+                  className="rounded-full border border-border px-2.5 py-1 text-[11px] font-bold text-ink-2 transition-colors hover:border-primary hover:text-ink"
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            {stockState === "unconfigured" && (
+              <p className="mt-3 rounded-lg bg-surface-2 px-3 py-2 text-[11px] leading-relaxed text-ink-2">
+                As fotos grátis ainda não estão activadas neste projecto. Activação gratuita: regista uma chave em{" "}
+                <span className="font-bold">pexels.com/api</span> e adiciona{" "}
+                <span className="font-bold">PEXELS_API_KEY</span> às variáveis do ambiente (Vercel), depois faz
+                redeploy.
+              </p>
+            )}
+            {stockState === "error" && (
+              <div className="mt-3 flex items-center gap-2 text-[11px] text-ink-2">
+                <span>Não foi possível carregar fotos. Verifica a ligação.</span>
+                <button onClick={() => searchStock(stockQuery)} className="font-bold text-primary hover:underline">
+                  Tentar de novo
+                </button>
+              </div>
+            )}
+            {stockState === "empty" && (
+              <p className="mt-3 text-[11px] text-ink-2">
+                Nenhuma foto encontrada para “{stockQuery}”. Tenta outra palavra (em inglês funciona melhor, ex.:
+                “beach”).
+              </p>
+            )}
+
+            {stockLoading && stockPhotos.length === 0 && (
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="aspect-square animate-pulse rounded-lg bg-surface-2" />
+                ))}
+              </div>
+            )}
+
+            {stockPhotos.length > 0 && (
+              <>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {stockPhotos.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => insertStock(p)}
+                      disabled={insertingId !== null}
+                      title={p.alt || "Inserir no canvas"}
+                      className="relative overflow-hidden rounded-lg border border-border text-left transition-colors hover:border-primary disabled:opacity-60"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.thumb} alt={p.alt} loading="lazy" className="aspect-square w-full object-cover" />
+                      {p.photographer && (
+                        <span className="absolute inset-x-0 bottom-0 bg-black/55 px-2 py-1 text-[9px] font-semibold text-white">
+                          {p.photographer}
+                        </span>
+                      )}
+                      {insertingId === p.id && (
+                        <span className="absolute inset-0 grid place-items-center bg-black/50 text-[11px] font-bold text-white">
+                          A inserir…
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {stockHasMore && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-3 w-full"
+                    onClick={() => searchStock(stockQuery, stockPage + 1, true)}
+                    disabled={stockLoading}
+                  >
+                    {stockLoading ? "A carregar…" : "Carregar mais fotos"}
+                  </Button>
+                )}
+                <p className="mt-2 text-[10px] text-ink-2">
+                  Fotografias:{" "}
+                  {stockProvider === "pexels"
+                    ? "Pexels (uso livre)"
+                    : stockProvider === "openverse"
+                      ? "Openverse — licenças abertas (Flickr, Wikimedia…)"
+                      : "Wikimedia Commons — licenças abertas"}
+                  . Clica numa foto para a inserir no canvas.
+                </p>
+              </>
+            )}
           </div>
 
           {!source && (
