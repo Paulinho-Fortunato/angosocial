@@ -327,3 +327,33 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Biblioteca: **73 elementos** (36 decorações + 37 sociais).
   Verificação: folha dos 21 novos renderizada e inspeccionada.
   Typecheck limpo, lint 0 erros, build 38 rotas. Sem alterações à BD.
+
+### Ronda 8 — categorias rápidas, gradientes de marca (PR #10, branch `arena/22132281-angosocial` a partir de `7bd6a34`)
+
+- **Categorias rápidas** no modal da biblioteca (botões por baixo da
+  pesquisa): Todas · Mensagens · Música · Jogos · Vídeo · Fotos.
+  `GRAPHIC_CATEGORIES`/`graphicMatchesCategory` em `graphics.ts`
+  (casa por nome/id/`keywords`, sem acentos); combinam com a pesquisa
+  de texto; fechar/inserir repõe "Todas". Estado vazio distingue
+  "sem resultados para X" de "categoria vazia", com "Limpar filtros".
+- **Gradientes de marca** nos gráficos: novo `GraphicGradient`
+  (`angle` + `stops`) em `GraphicDef` e flag `gradient` no elemento
+  (`types.ts`). Ao inserir um gráfico com gradiente, o elemento entra
+  com `gradient: true`; mudar a cor nas Propriedades volta a sólido
+  (`gradient: false`). Ecrã (SVG `<linearGradient>`, id `gg-<el.id>`)
+  e exportação (`createLinearGradient` no espaço 24×24 sob o mesmo
+  transforme) partilham `gradientEndpoints(angle)` — o que se vê é o
+  que sai no PNG/JPG. Miniaturas da grelha com gradiente próprio
+  (`gt-<id>`).
+- Aplicado a: **Instagram** (gradiente oficial amarelo→laranja→rosa→
+  roxo→azul, -45°) e **Instagram (cheio)** (mesmo gradiente sólido com
+  a câmara vazada — a variante "não estava boa" em cor única);
+  nova variante **Facebook (gradiente)** (azul claro→escuro, 45°),
+  ao lado do Facebook sólido. Biblioteca: 74 elementos.
+- Verificação: folha Instagram/Instagram cheio/Facebook/Facebook
+  gradiente/YouTube renderizada (resvg) e inspeccionada — gradientes
+  fiéis. Typecheck limpo, lint 0 erros, build 38 rotas. Sem BD.
+- Nota de processo reforçada: na ronda 6/7 perderam-se edições por
+  correrem em paralelo sobre o mesmo ficheiro (import, `fill` do
+  `addGraphic` e o reset da pesquisa). Desde então: uma edição por
+  mensagem a cada ficheiro, com confirmação por grep quando crítico.

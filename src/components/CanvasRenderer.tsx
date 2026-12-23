@@ -1,5 +1,5 @@
 import type { CanvasDoc, CanvasElement } from "@/lib/types";
-import { getGraphic } from "@/lib/graphics";
+import { getGraphic, gradientEndpoints } from "@/lib/graphics";
 import { IconVerified } from "@/components/icons";
 
 /**
@@ -134,6 +134,9 @@ function Shape({
   if (el.type === "graphic") {
     const g = getGraphic(el.graphic);
     if (!g) return null;
+    const grad = el.gradient ? g.gradient : undefined;
+    const gid = `gg-${el.id}`;
+    const [gx1, gy1, gx2, gy2] = grad ? gradientEndpoints(grad.angle) : [0, 0, 1, 1];
     return (
       <div style={{ ...base, overflow: "visible" }}>
         <svg
@@ -144,8 +147,17 @@ function Shape({
           aria-hidden="true"
           style={{ display: "block" }}
         >
+          {grad && (
+            <defs>
+              <linearGradient id={gid} x1={gx1} y1={gy1} x2={gx2} y2={gy2}>
+                {grad.stops.map(([offset, color]) => (
+                  <stop key={offset} offset={offset} stopColor={color} />
+                ))}
+              </linearGradient>
+            </defs>
+          )}
           {g.paths.map((d, i) => (
-            <path key={i} d={d} fill={el.fill ?? "#FF6B4A"} />
+            <path key={i} d={d} fill={grad ? `url(#${gid})` : (el.fill ?? "#FF6B4A")} />
           ))}
         </svg>
       </div>

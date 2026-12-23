@@ -72,6 +72,9 @@ export interface CanvasElement {
   // elemento gráfico da biblioteca (`src/lib/graphics.ts`): guarda só o id;
   // os traçados vivem na biblioteca e são desenhados no ecrã e na exportação
   graphic?: string;
+  // gráfico com gradiente da marca activo (Instagram/Facebook); ao mudar
+  // a cor manualmente nas Propriedades, volta a preenchimento sólido
+  gradient?: boolean;
   // imagem
   src?: string;
   fit?: "cover" | "contain";

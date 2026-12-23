@@ -8,7 +8,7 @@ import { Button, Stamp } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { downloadBlob, renderToBlob } from "@/lib/export-image";
 import { adaptDoc, autoFixDoc } from "@/lib/content-tools";
-import { GRAPHICS, getGraphic, graphicMatches } from "@/lib/graphics";
+import { GRAPHICS, GRAPHIC_CATEGORIES, getGraphic, graphicMatches, graphicMatchesCategory, gradientEndpoints } from "@/lib/graphics";
 import { AiTool } from "@/components/editor/AiTool";
 import { ImageTool } from "@/components/editor/ImageTool";
 import {
@@ -277,6 +277,7 @@ export function Editor({ post }: { post: Post }) {
   const [qrOpen, setQrOpen] = useState(false);
   const [graphicsOpen, setGraphicsOpen] = useState(false);
   const [graphicsQuery, setGraphicsQuery] = useState("");
+  const [graphicsCat, setGraphicsCat] = useState("all");
   const [qrText, setQrText] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteBase, setPaletteBase] = useState("#4F46E5");
@@ -740,24 +741,28 @@ export function Editor({ post }: { post: Post }) {
       w: size,
       h: size,
       fill: g.defaultFill ?? "#FF6B4A",
+      ...(g.gradient ? { gradient: true } : {}),
     };
     setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
     setSel(id);
     setTab("props");
     setGraphicsOpen(false);
+    setGraphicsQuery("");
+    setGraphicsCat("all");
     toast.push(`«${g.label}» adicionado — muda a cor em Propriedades`);
   }
 
   function closeGraphics() {
     setGraphicsOpen(false);
     setGraphicsQuery("");
+    setGraphicsCat("all");
   }
 
   const visibleDecor = GRAPHICS.filter(
-    (g) => g.category === "decor" && graphicMatches(g, graphicsQuery),
+    (g) => g.category === "decor" && graphicMatches(g, graphicsQuery) && graphicMatchesCategory(g, graphicsCat),
   );
   const visibleSocial = GRAPHICS.filter(
-    (g) => g.category === "social" && graphicMatches(g, graphicsQuery),
+    (g) => g.category === "social" && graphicMatches(g, graphicsQuery) && graphicMatchesCategory(g, graphicsCat),
   );
 
   function addLogo() {
@@ -1993,12 +1998,36 @@ export function Editor({ post }: { post: Post }) {
                 aria-label="Pesquisar elementos gráficos"
               />
             </div>
-            <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+            <div className="mt-3 flex shrink-0 gap-2 overflow-x-auto pb-1" role="group" aria-label="Categorias rápidas">
+              {GRAPHIC_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setGraphicsCat(c.id)}
+                  aria-pressed={graphicsCat === c.id}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
+                    graphicsCat === c.id
+                      ? "bg-primary text-white"
+                      : "border border-border bg-surface-2/50 text-ink-2 hover:border-primary hover:text-ink"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
               {visibleDecor.length === 0 && visibleSocial.length === 0 ? (
                 <div className="py-8 text-center">
-                  <p className="text-sm text-ink-2">Nenhum elemento encontrado para “{graphicsQuery}”.</p>
-                  <button onClick={() => setGraphicsQuery("")} className="mt-2 text-sm font-bold text-primary hover:underline">
-                    Limpar pesquisa
+                  <p className="text-sm text-ink-2">
+                    {graphicsQuery ? <>Nenhum elemento encontrado para “{graphicsQuery}”.</> : <>Nenhum elemento nesta categoria.</>}
+                  </p>
+                  <button
+                    onClick={() => {
+                      setGraphicsQuery("");
+                      setGraphicsCat("all");
+                    }}
+                    className="mt-2 text-sm font-bold text-primary hover:underline"
+                  >
+                    Limpar filtros
                   </button>
                 </div>
               ) : (
@@ -2015,8 +2044,23 @@ export function Editor({ post }: { post: Post }) {
                             aria-label={`Adicionar ${g.label}`}
                           >
                             <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
+                              {g.gradient && (
+                                <defs>
+                                  <linearGradient
+                                    id={`gt-${g.id}`}
+                                    x1={gradientEndpoints(g.gradient.angle)[0]}
+                                    y1={gradientEndpoints(g.gradient.angle)[1]}
+                                    x2={gradientEndpoints(g.gradient.angle)[2]}
+                                    y2={gradientEndpoints(g.gradient.angle)[3]}
+                                  >
+                                    {g.gradient.stops.map(([offset, color]) => (
+                                      <stop key={offset} offset={offset} stopColor={color} />
+                                    ))}
+                                  </linearGradient>
+                                </defs>
+                              )}
                               {g.paths.map((d, i) => (
-                                <path key={i} d={d} fill={g.defaultFill ?? "currentColor"} />
+                                <path key={i} d={d} fill={g.gradient ? `url(#gt-${g.id})` : (g.defaultFill ?? "currentColor")} />
                               ))}
                             </svg>
                             <span className="text-[11px] font-semibold leading-tight text-ink-2">{g.label}</span>
@@ -2037,8 +2081,23 @@ export function Editor({ post }: { post: Post }) {
                             aria-label={`Adicionar ${g.label}`}
                           >
                             <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
+                              {g.gradient && (
+                                <defs>
+                                  <linearGradient
+                                    id={`gt-${g.id}`}
+                                    x1={gradientEndpoints(g.gradient.angle)[0]}
+                                    y1={gradientEndpoints(g.gradient.angle)[1]}
+                                    x2={gradientEndpoints(g.gradient.angle)[2]}
+                                    y2={gradientEndpoints(g.gradient.angle)[3]}
+                                  >
+                                    {g.gradient.stops.map(([offset, color]) => (
+                                      <stop key={offset} offset={offset} stopColor={color} />
+                                    ))}
+                                  </linearGradient>
+                                </defs>
+                              )}
                               {g.paths.map((d, i) => (
-                                <path key={i} d={d} fill={g.defaultFill ?? "currentColor"} />
+                                <path key={i} d={d} fill={g.gradient ? `url(#gt-${g.id})` : (g.defaultFill ?? "currentColor")} />
                               ))}
                             </svg>
                             <span className="text-[11px] font-semibold leading-tight text-ink-2">{g.label}</span>
@@ -2943,7 +3002,7 @@ function PropsPanel({
       {(selected.type === "rect" || selected.type === "ellipse" || selected.type === "line" || selected.type === "graphic") && (
         <>
           <Field label="Cor de preenchimento">
-            <ColorRow colors={brandColors} value={selected.fill ?? "#4F46E5"} onChange={(c) => commitEl(selected.id, { fill: c })} />
+            <ColorRow colors={brandColors} value={selected.fill ?? "#4F46E5"} onChange={(c) => commitEl(selected.id, { fill: c, ...(selected.type === "graphic" ? { gradient: false } : {}) })} />
           </Field>
           {selected.type === "rect" && (
             <Field label="Canto (raio)">
