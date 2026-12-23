@@ -429,3 +429,24 @@ O autoguardado era obrigatório e contínuo. Agora:
   (brief do utilizador). Nota: por a sessão estar ligada ao branch
   do PR #11 (fotos), este commit viaja nesse PR até haver decisão;
   o merge passa a publicar as duas frentes.
+
+### Logótipo v3 — símbolo "M Encaixe" (M1 + M6, apenas assets)
+
+- Após o símbolo "A" do PR #11, o utilizador rejeitou duas folhas de
+  exploração (variações do "A" e direcções radicais sem letra) e
+  escolheu o conceito **M · Encaixe**: dois quadrados sobrepostos na
+  diagonal (indigo atrás, coral à frente) = peças que se ligam,
+  pessoas/equipa. Refinamentos comparados em folha resvg
+  (M1 equilibrado/M2 fundido/M3 indigo à frente/M4 favicon/M5 ponto/
+  M6 azulejo × fundos claro/escuro × 16–128px).
+- Aplicação (combinação aprovada pelo utilizador):
+  - `public/logo.svg` = **M1 transparente** (cabeçalhos, login,
+    registo, recuperar, redefinir, sidebar): quadrados 28px rx7 em
+    diagonal 45°, respiro transparente de 2px obtido por máscara SVG
+    (sem halo de fundo — legível sobre claro e escuro).
+  - `src/app/icon.svg` + `public/angosocial-app-icon.png` (512px) =
+    **M6 em azulejo** indigo (favicon/ícone de app): quadrado branco
+    à frente + coral atrás, legível a 16px.
+- Zero código tocado (mesmos caminhos; `alt=""` e wordmark HTML
+  inalterados). Reversão: `git revert <commit>` repõe o símbolo "A"
+  do PR #11. Publicação só após confirmação explícita do utilizador.
