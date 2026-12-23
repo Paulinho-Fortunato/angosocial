@@ -215,3 +215,24 @@ Reportados a partir de capturas reais (landing + editor em telefone, tablet e de
   canvas ficar ilegível sempre que o painel abria. O ajuste por
   omissão passa a ser só pela **largura** (a altura rola na área do
   canvas, como no desktop).
+
+### Correcção do cabeçalho mobile e do deslize horizontal (capturas 19:53/19:54)
+
+- **Causa-raíz**: o `cn()` da app é só `join` (sem tailwind-merge), por
+  isso `hidden` convivia com o `inline-flex` interno do `Button`/
+  carimbo e perdia. No telemóvel apareciam RASCUNHO + Pré-visualizar
+  + Exportar + Editar + título (≈480px de conteúdo fixo num ecrã de
+  ~390px): o Exportar ficava cortado à direita e o menu "Editar"
+  saía pelo lado esquerdo.
+- **Correcção**: carimbo e Pré-visualizar embrulhados em `<span>`
+  responsivos (`hidden lg:inline-flex` / `hidden md:inline-flex` —
+  sem display base concorrente, escondem mesmo); elementos do
+  cabeçalho com `shrink-0`. No telemóvel o cabeçalho é: voltar,
+  título, Editar, Exportar.
+- **Estrutura que "mexia" ao arrastar**: o overflow do cabeçalho
+  tornava a página rolável na horizontal, por isso um gesto
+  direita→esquerda sobre o canvas deslocava a página inteira
+  (PÁGINAS→"GINAS", Propriedades cortada). Corrigido com
+  `overflow-x: clip` no `html` (não quebra `sticky`), `overflow-x-clip`
+  na raiz do editor e `overscroll-contain` na área do canvas: a
+  estrutura fica fixa e só o canvas rola por dentro.
