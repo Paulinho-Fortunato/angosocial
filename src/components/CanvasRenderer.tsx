@@ -1,0 +1,145 @@
+import type { CanvasDoc, CanvasElement } from "@/lib/types";
+
+/**
+ * Renderiza um documento de canvas (JSON) em qualquer tamanho,
+ * usando unidades de container query para escalar sem JavaScript.
+ */
+export function CanvasRenderer({
+  doc,
+  width = 1080,
+  height = 1080,
+  className,
+  priority,
+}: {
+  doc: CanvasDoc;
+  width?: number;
+  height?: number;
+  className?: string;
+  priority?: boolean;
+}) {
+  const cqw = (px: number) => `${((px / width) * 100).toFixed(4)}cqw`;
+  const pctX = (px: number) => `${((px / width) * 100).toFixed(4)}%`;
+  const pctY = (px: number) => `${((px / height) * 100).toFixed(4)}%`;
+
+  return (
+    <div
+      className={`canvas-cq ${className ?? ""}`}
+      style={{ aspectRatio: `${width} / ${height}`, background: doc.bg || "#ffffff" }}
+      aria-hidden="true"
+    >
+      {doc.elements?.map((el) => (
+        <Shape key={el.id} el={el} cqw={cqw} pctX={pctX} pctY={pctY} priority={priority} />
+      ))}
+    </div>
+  );
+}
+
+function Shape({
+  el,
+  cqw,
+  pctX,
+  pctY,
+  priority,
+}: {
+  el: CanvasElement;
+  cqw: (px: number) => string;
+  pctX: (px: number) => string;
+  pctY: (px: number) => string;
+  priority?: boolean;
+}) {
+  const base: React.CSSProperties = {
+    position: "absolute",
+    left: pctX(el.x),
+    top: pctY(el.y),
+    width: pctX(el.w),
+    height: pctY(el.h),
+    opacity: el.opacity ?? 1,
+    transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+  };
+
+  if (el.type === "text") {
+    return (
+      <div
+        style={{
+          ...base,
+          fontSize: cqw(el.fontSize ?? 48),
+          fontWeight: el.weight ?? 500,
+          fontFamily: el.fontFamily,
+          color: el.color ?? "#172033",
+          textAlign: el.align ?? "left",
+          letterSpacing: el.letterSpacing ? cqw(el.letterSpacing) : undefined,
+          lineHeight: el.lineHeight ?? 1.2,
+          fontStyle: el.italic ? "italic" : undefined,
+          textTransform: el.uppercase ? "uppercase" : undefined,
+          textShadow: el.shadow
+            ? `${cqw(el.shadow.x)} ${cqw(el.shadow.y)} ${cqw(el.shadow.blur)} ${el.shadow.color}`
+            : undefined,
+          WebkitTextStrokeWidth: el.stroke ? cqw(el.stroke.width) : undefined,
+          WebkitTextStrokeColor: el.stroke ? el.stroke.color : undefined,
+          paintOrder: "stroke fill",
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-word",
+          overflow: "hidden",
+        }}
+      >
+        {el.text}
+      </div>
+    );
+  }
+
+  if (el.type === "image") {
+    const crop = el.crop ?? { zoom: 1, fx: 0.5, fy: 0.5 };
+    const zoom = Math.max(1, crop.zoom ?? 1);
+    return (
+      <div
+        style={{
+          ...base,
+          overflow: "hidden",
+          borderRadius: el.radius ? cqw(el.radius) : undefined,
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={el.src}
+          alt=""
+          loading={priority ? "eager" : "lazy"}
+          style={{
+            position: "absolute",
+            width: `${zoom * 100}%`,
+            height: `${zoom * 100}%`,
+            left: `${-(zoom - 1) * crop.fx * 100}%`,
+            top: `${-(zoom - 1) * crop.fy * 100}%`,
+            objectFit: el.fit ?? "cover",
+            filter: el.filter || undefined,
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (el.type === "ellipse") {
+    return <div style={{ ...base, background: el.fill ?? "#ccc", borderRadius: "50%" }} />;
+  }
+
+  if (el.type === "line") {
+    return (
+      <div
+        style={{
+          ...base,
+          height: cqw(Math.max(el.h, 2)),
+          background: el.fill ?? "#ccc",
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      style={{
+        ...base,
+        background: el.fill ?? "#e5e7eb",
+        borderRadius: el.radius ? cqw(el.radius) : undefined,
+      }}
+    />
+  );
+}

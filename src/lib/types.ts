@@ -1,0 +1,183 @@
+export type Plan = "free" | "pro" | "team";
+
+export type PostStatus =
+  | "rascunho"
+  | "em_revisao"
+  | "aprovada"
+  | "agendada"
+  | "publicada"
+  | "arquivada"
+  | "rejeitada";
+
+export type ElementType = "text" | "rect" | "image" | "ellipse" | "line";
+
+/** Sombra de texto (todos os valores em px do canvas). */
+export interface TextShadow {
+  x: number;
+  y: number;
+  blur: number;
+  color: string;
+}
+
+/** Contorno de texto. */
+export interface TextStroke {
+  width: number;
+  color: string;
+}
+
+/** Enquadramento de imagem: zoom e ponto focal normalizados (0–1). */
+export interface ImageCrop {
+  zoom: number;
+  fx: number;
+  fy: number;
+}
+
+export interface CanvasElement {
+  id: string;
+  type: ElementType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  // texto
+  text?: string;
+  fontSize?: number;
+  weight?: number;
+  fontFamily?: string;
+  color?: string;
+  align?: "left" | "center" | "right";
+  letterSpacing?: number;
+  lineHeight?: number;
+  italic?: boolean;
+  uppercase?: boolean;
+  shadow?: TextShadow | null;
+  stroke?: TextStroke | null;
+  // forma
+  fill?: string;
+  radius?: number;
+  // imagem
+  src?: string;
+  fit?: "cover" | "contain";
+  filter?: string; // CSS filter (brightness/contraste/saturação/sepia/hue) — sai também na exportação
+  crop?: ImageCrop | null;
+  opacity?: number;
+  rotation?: number;
+}
+
+export interface CanvasDoc {
+  /** Versão do formato do documento — permite migrações futuras. */
+  version?: number;
+  bg: string;
+  elements: CanvasElement[];
+}
+
+/**
+ * Documento de template: a página 1 vive em `bg`/`elements` e as restantes
+ * (quando é um carrossel) em `pages`.
+ */
+export interface TemplateDoc extends CanvasDoc {
+  pages?: CanvasDoc[];
+}
+
+export interface Profile {
+  id: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  plan: Plan;
+  onboarding_done: boolean;
+  created_at: string;
+}
+
+export interface Brand {
+  id: string;
+  owner_id: string;
+  name: string;
+  logo_url: string | null;
+  primary_color: string;
+  secondary_color: string;
+  accent_color: string;
+  fonts: Record<string, string>;
+  website: string | null;
+  social: Record<string, string>;
+  rules: string | null;
+  /** Brand Kit inteligente (AngoSocial AI) */
+  sector?: string | null;
+  tone?: string | null;
+  audience?: string | null;
+  created_at: string;
+}
+
+export interface Project {
+  id: string;
+  owner_id: string;
+  brand_id: string | null;
+  name: string;
+  description: string | null;
+  cover_url: string | null;
+  status: "ativo" | "pausado" | "arquivado";
+  created_at: string;
+}
+
+export interface Template {
+  id: string;
+  owner_id: string | null;
+  name: string;
+  description: string | null;
+  category: string;
+  tags: string[];
+  format: string;
+  width: number;
+  height: number;
+  preview_url: string | null;
+  data: TemplateDoc;
+  premium: boolean;
+  active: boolean;
+  created_at: string;
+}
+
+export interface Post {
+  id: string;
+  owner_id: string;
+  project_id: string | null;
+  brand_id: string | null;
+  title: string;
+  format: string;
+  width: number;
+  height: number;
+  canvas: CanvasDoc;
+  pages: CanvasDoc[];
+  caption: string | null;
+  hashtags: string | null;
+  alt_text: string | null;
+  first_comment: string | null;
+  link: string | null;
+  status: PostStatus;
+  scheduled_at: string | null;
+  thumb_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FileRow {
+  id: string;
+  owner_id: string;
+  project_id: string | null;
+  name: string;
+  path: string | null;
+  mime: string | null;
+  size: number;
+  kind: "imagem" | "video" | "logo" | "fonte" | "template" | "export";
+  folder: string;
+  tags: string[];
+  favorite: boolean;
+  created_at: string;
+}
+
+export interface Notification {
+  id: string;
+  user_id: string;
+  kind: string;
+  body: string;
+  read: boolean;
+  created_at: string;
+}

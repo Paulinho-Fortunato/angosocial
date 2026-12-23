@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AngoSocial">
+  <defs>
+    <clipPath id="as-clip">
+      <rect x="2" y="2" width="60" height="60" rx="16" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#as-clip)">
+    <rect x="2" y="2" width="60" height="60" rx="16" fill="#4F46E5" />
+    <!-- linhas de razão -->
+    <g stroke="#6D6DF0" stroke-width="2">
+      <line x1="2" y1="18" x2="62" y2="18" />
+      <line x1="2" y1="32" x2="62" y2="32" />
+      <line x1="2" y1="46" x2="62" y2="46" />
+      <line x1="2" y1="60" x2="62" y2="60" />
+    </g>
+    <!-- letra A: duas pernas + travessão -->
+    <path d="M18 50 L30.5 14 L33.5 14 L46 50 L39.5 50 L36.4 40.5 L27.6 40.5 L24.5 50 Z M29.2 34.5 L34.8 34.5 L32 25.5 Z" fill="#FFFFFF" />
+    <!-- barra de carimbo coral -->
+    <rect x="18" y="53.5" width="28" height="5" rx="2.5" fill="#FF6B4A" />
+  </g>
+</svg>

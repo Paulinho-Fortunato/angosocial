@@ -1,0 +1,316 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { Suspense } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { useToast } from "@/components/toast";
+import { Button, EmptyState } from "@/components/ui";
+import { CanvasRenderer } from "@/components/CanvasRenderer";
+import { IconLayers, IconSearch, IconSparkle, IconStar } from "@/components/icons";
+import { cn, TEMPLATE_CATEGORIES } from "@/lib/utils";
+import type { Template } from "@/lib/types";
+
+function TemplatesGrid() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const supabase = useMemo(() => createClient(), []);
+  const toast = useToast();
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [favs, setFavs] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState(params.get("categoria") ?? "");
+  const [pending, startTransition] = useTransition();
+  const [userId, setUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const [
+        { data: t, error: tErr },
+        { data: { user } },
+        { data: f },
+      ] = await Promise.all([
+        supabase.from("templates").select("*").eq("active", true).order("created_at"),
+        supabase.auth.getUser(),
+        supabase.from("favorites").select("template_id"),
+      ]);
+      if (!alive) return;
+      setLoadError(!!tErr);
+      setTemplates((t ?? []) as Template[]);
+      setUserId(user?.id ?? null);
+      setFavs(new Set((f ?? []).map((x) => x.template_id as string)));
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [supabase]);
+
+  const cats = useMemo(() => {
+    const present = new Set(templates.map((t) => t.category));
+    return TEMPLATE_CATEGORIES.filter((c) => present.has(c));
+  }, [templates]);
+
+  const filtered = templates.filter((t) => {
+    const okCat = !cat || t.category === cat;
+    const s = q.trim().toLowerCase();
+    const okQ =
+      !s ||
+      t.name.toLowerCase().includes(s) ||
+      t.category.toLowerCase().includes(s) ||
+      t.tags.some((tag) => tag.toLowerCase().includes(s));
+    return okCat && okQ;
+  });
+
+  async function toggleFav(t: Template) {
+    if (!userId) {
+      router.push("/registo");
+      return;
+    }
+    const has = favs.has(t.id);
+    setFavs((prev) => {
+      const n = new Set(prev);
+      has ? n.delete(t.id) : n.add(t.id);
+      return n;
+    });
+    const { error } = has
+      ? await supabase.from("favorites").delete().match({ user_id: userId, template_id: t.id })
+      : await supabase.from("favorites").insert({ user_id: userId, template_id: t.id });
+    if (error) {
+      // reverte a actualização optimista
+      setFavs((prev) => {
+        const n = new Set(prev);
+        has ? n.add(t.id) : n.delete(t.id);
+        return n;
+      });
+      toast.push("Não foi possível actualizar os favoritos.", "error");
+    }
+  }
+
+  function createFromTemplate(t: Template) {
+    if (!userId) {
+      router.push("/registo");
+      return;
+    }
+    startTransition(async () => {
+      const pages = t.data.pages?.length ? t.data.pages : [t.data];
+      const { data, error } = await supabase
+        .from("posts")
+        .insert({
+          title: t.name,
+          format: t.format,
+          width: t.width,
+          height: t.height,
+          canvas: pages[0],
+          pages,
+          status: "rascunho",
+        })
+        .select("id")
+        .single();
+      if (error || !data) return;
+      router.push(`/editor/${data.id}`);
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      {!loading && !userId && (
+        <div className="flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5 font-extrabold">
+            <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-sm font-black text-white">A</span>
+            AngoSocial
+          </Link>
+          <Link href="/" className="text-sm font-bold text-ink-2 hover:text-ink transition-colors">
+            ← Voltar ao site
+          </Link>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="display text-2xl md:text-[2rem] font-extrabold">Templates</h1>
+          <p className="text-sm text-ink-2 mt-1 tnum">
+            {loading ? "A carregar modelos…" : `${filtered.length} de ${templates.length} modelos editáveis`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 h-10 px-3.5 rounded-[10px] border border-border bg-surface w-full sm:w-72 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all">
+          <IconSearch width={16} height={16} className="text-ink-2" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Pesquisar templates…"
+            aria-label="Pesquisar templates"
+            className="bg-transparent text-sm w-full outline-none placeholder:text-ink-2/70"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+        <button
+          onClick={() => setCat("")}
+          className={cn(
+            "px-3.5 py-1.5 rounded-full text-[13px] font-bold border whitespace-nowrap transition-colors",
+            !cat ? "bg-ink text-bg border-ink" : "border-border bg-surface text-ink-2 hover:text-ink"
+          )}
+        >
+          Tudo
+        </button>
+        {cats.map((c) => (
+          <button
+            key={c}
+            onClick={() => setCat(c)}
+            className={cn(
+              "px-3.5 py-1.5 rounded-full text-[13px] font-bold border whitespace-nowrap transition-colors",
+              cat === c ? "bg-ink text-bg border-ink" : "border-border bg-surface text-ink-2 hover:text-ink"
+            )}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+
+      {loading && (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="card overflow-hidden animate-pulse">
+              <div className="aspect-square bg-surface-2" />
+              <div className="p-4 space-y-2">
+                <div className="h-4 bg-surface-2 rounded w-2/3" />
+                <div className="h-3 bg-surface-2 rounded w-1/3" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && loadError && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 p-4 border-bad/40">
+          <p className="text-sm font-semibold text-bad">
+            Não foi possível carregar os templates — verifica a ligação e tenta outra vez.
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
+            Tentar outra vez
+          </Button>
+        </div>
+      )}
+
+      {!loading && !userId && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 p-4 bg-primary-soft border-primary/25">
+          <div className="flex items-center gap-3">
+            <span className="stamp text-primary">Galeria pública</span>
+            <p className="text-sm text-ink-2">
+              Pré-visualização da biblioteca. Inicia sessão para editar, guardar e exportar templates.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => router.push("/login")}>
+              Entrar
+            </Button>
+            <Button size="sm" onClick={() => router.push("/registo")}>
+              Criar conta grátis
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {!loading && filtered.length === 0 && (
+        <EmptyState
+          icon={<IconSearch width={28} height={28} />}
+          title="Sem resultados"
+          text="Nenhum template corresponde à pesquisa. Tenta outra palavra ou limpa os filtros."
+          action={
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setQ("");
+                setCat("");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          }
+        />
+      )}
+
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+        {filtered.map((t) => (
+          <div key={t.id} className="group card overflow-hidden flex flex-col">
+            <div className="relative">
+              <CanvasRenderer doc={t.data} width={t.width} height={t.height} />
+              <button
+                onClick={() => toggleFav(t)}
+                aria-label={favs.has(t.id) ? "Remover dos favoritos" : "Adicionar aos favoritos"}
+                className={cn(
+                  "absolute top-2.5 right-2.5 w-8 h-8 rounded-full grid place-items-center border transition-all",
+                  favs.has(t.id)
+                    ? "bg-accent border-accent text-white"
+                    : "bg-surface/90 border-border text-ink-2 hover:text-accent"
+                )}
+              >
+                <IconStar width={15} height={15} fill={favs.has(t.id) ? "currentColor" : "none"} />
+              </button>
+              {t.premium && (
+                <span className="absolute top-2.5 left-2.5 text-[10px] font-extrabold uppercase tracking-wider px-2 py-1 rounded-md bg-ink text-bg">
+                  Premium
+                </span>
+              )}
+              {!!t.data.pages?.length && (
+                <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-md bg-ink/85 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-bg tnum">
+                  <IconLayers size={11} /> {t.data.pages.length} páginas
+                </span>
+              )}
+            </div>
+            <div className="p-3.5 flex flex-col flex-1">
+              <p className="text-sm font-bold leading-tight">{t.name}</p>
+              <p className="text-xs text-ink-2 mt-0.5">
+                {t.category} · {t.width}×{t.height}
+              </p>
+              <div className="mt-3 pt-3 border-t border-border flex items-center gap-2">
+                <Button
+                  size="sm"
+                  className="flex-1"
+                  disabled={pending}
+                  onClick={() => createFromTemplate(t)}
+                >
+                  Usar template
+                </Button>
+                <button
+                  onClick={() => toggleFav(t)}
+                  aria-label="Favorito"
+                  className="w-8 h-8 rounded-lg border border-border grid place-items-center text-ink-2 hover:text-accent"
+                >
+                  <IconStar width={14} height={14} fill={favs.has(t.id) ? "currentColor" : "none"} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {!loading && !userId && (
+        <p className="text-xs text-ink-2 flex items-center gap-1.5 justify-center pt-1">
+          Cria uma conta gratuita para guardar favoritos e usar qualquer template.
+        </p>
+      )}
+      {filtered.length > 0 && (
+        <p className="text-xs text-ink-2 flex items-center gap-1.5 justify-center pt-2">
+          <IconSparkle width={13} height={13} />
+          Pré-visualização dos templates disponíveis para começares um design.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default function TemplatesPage() {
+  return (
+    <Suspense>
+      <TemplatesGrid />
+    </Suspense>
+  );
+}
+

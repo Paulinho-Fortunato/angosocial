@@ -1,0 +1,2822 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { CanvasRenderer } from "@/components/CanvasRenderer";
+import { Button, Stamp } from "@/components/ui";
+import { useToast } from "@/components/toast";
+import { downloadBlob, renderToBlob } from "@/lib/export-image";
+import { adaptDoc, autoFixDoc } from "@/lib/content-tools";
+import { AiTool } from "@/components/editor/AiTool";
+import { ImageTool } from "@/components/editor/ImageTool";
+import {
+  AnalysePanel,
+  CaptionPanel,
+  CarouselPanel,
+  InfographicPanel,
+  ResizePanel,
+} from "@/components/editor/tools";
+import QRCode from "qrcode";
+import { cn, FORMATS, STATUS_META } from "@/lib/utils";
+import type { Brand, CanvasDoc, CanvasElement, Post, PostStatus } from "@/lib/types";
+import {
+  IconChevronDown,
+  IconCopy,
+  IconDownload,
+  IconEye,
+  IconImage,
+  IconGrid,
+  IconLayers,
+  IconList,
+  IconMessage,
+  IconRedo,
+  IconSquare,
+  IconSparkle,
+  IconStar,
+  IconTrash,
+  IconType,
+  IconUndo,
+  IconX,
+} from "@/components/icons";
+
+const FONTS = [
+  { css: "Archivo", import: "Archivo:wght@400;500;600;700;800", group: "Modernas" },
+  { css: "Bebas Neue", import: "Bebas+Neue", group: "Impactantes" },
+  { css: "Playfair Display", import: "Playfair+Display:wght@400;700", group: "Elegantes" },
+  { css: "Lora", import: "Lora:wght@400;600", group: "Elegantes" },
+  { css: "Caveat", import: "Caveat:wght@500;700", group: "Manuscritas" },
+  { css: "Fredoka", import: "Fredoka:wght@400;600;700", group: "Divertidas" },
+];
+
+const FONT_GROUPS = FONTS.reduce<Record<string, string[]>>((acc, f) => {
+  (acc[f.group] ??= []).push(f.css);
+  return acc;
+}, {});
+
+/* ——— cor: conversões e geração de paletas ——— */
+type PaletteMode = "mono" | "analogo" | "complementar" | "triade" | "tetrade" | "pastel" | "escuro";
+
+const PALETTE_MODES: { key: PaletteMode; label: string }[] = [
+  { key: "mono", label: "Monocromático" },
+  { key: "analogo", label: "Análogo" },
+  { key: "complementar", label: "Complementar" },
+  { key: "triade", label: "Tríade" },
+  { key: "tetrade", label: "Tétrade" },
+  { key: "pastel", label: "Pastel" },
+  { key: "escuro", label: "Escuro" },
+];
+
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const n = parseInt(full.slice(0, 6), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return `#${c(r)}${c(g)}${c(b)}`.toUpperCase();
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255, gn = g / 255, bn = b / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l * 100];
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+  else h = ((rn - gn) / d + 4) * 60;
+  return [h, sat * 100, l * 100];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hh = ((h % 360) + 360) % 360;
+  const ss = Math.max(0, Math.min(100, s)) / 100;
+  const ll = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * ll - 1)) * ss;
+  const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+  const m = ll - c / 2;
+  const seg = Math.floor(hh / 60) % 6;
+  const rgb: [number, number, number] =
+    seg === 0 ? [c, x, 0]
+      : seg === 1 ? [x, c, 0]
+        : seg === 2 ? [0, c, x]
+          : seg === 3 ? [0, x, c]
+            : seg === 4 ? [x, 0, c]
+              : [c, 0, x];
+  return rgbToHex((rgb[0] + m) * 255, (rgb[1] + m) * 255, (rgb[2] + m) * 255);
+}
+
+/** Gera 5 cores harmonizadas a partir de uma cor base. */
+function generatePalette(base: string, mode: PaletteMode): string[] {
+  const [h, s, l] = rgbToHsl(...hexToRgb(base));
+  switch (mode) {
+    case "mono":
+      return [-26, -13, 0, 13, 26].map((d) => hslToHex(h, s, l + d));
+    case "analogo":
+      return [-40, -20, 0, 20, 40].map((d) => hslToHex(h + d, s, l));
+    case "complementar":
+      return [
+        hslToHex(h, Math.min(90, s), Math.min(88, l + 18)),
+        hslToHex(h, s, l),
+        hslToHex(h + 180, s, l),
+        hslToHex(h + 180, Math.min(90, s), Math.min(88, l + 18)),
+        hslToHex(h, s, Math.max(12, l - 22)),
+      ];
+    case "triade":
+      return [h, h + 120, h + 240, h, h + 120].map((hh, i) =>
+        hslToHex(hh, s, Math.min(94, Math.max(14, l + (i < 3 ? 8 : -12))))
+      );
+    case "tetrade":
+      return [h, h + 90, h + 180, h + 270, h].map((hh, i) =>
+        hslToHex(hh, s, i === 4 ? Math.max(12, l - 14) : l)
+      );
+    case "pastel":
+      return [-22, -11, 0, 11, 22].map((d, i) =>
+        hslToHex(h + d, Math.min(62, Math.max(22, s * 0.5)), [86, 76, 90, 70, 82][i])
+      );
+    case "escuro":
+      return [-18, -9, 0, 9, 18].map((d) => hslToHex(h + d, Math.max(20, s * 0.95), Math.max(10, l * 0.45 + d / 3)));
+    default:
+      return [base];
+  }
+}
+
+const BASE_PALETTE = ["#4F46E5", "#FF6B4A", "#172033", "#FFFFFF", "#F7F8FC", "#FFF7EA", "#10B981", "#F59E0B"];
+
+/**
+ * As cores da marca activa entram à frente da paleta, para que fiquem
+ * disponíveis em qualquer elemento de qualquer template.
+ */
+function palette(colors: string[] | null): string[] {
+  if (!colors?.length) return BASE_PALETTE;
+  const brandKeys = colors.map((c) => c.toLowerCase());
+  return [...colors, ...BASE_PALETTE.filter((c) => !brandKeys.includes(c.toLowerCase()))];
+}
+
+function toLocalInput(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function slug(s: string) {
+  return (
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "") || "publicacao"
+  );
+}
+
+let fontLinksLoaded = false;
+function loadFontLinks() {
+  if (fontLinksLoaded || typeof document === "undefined") return;
+  fontLinksLoaded = true;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href =
+    "https://fonts.googleapis.com/css2?" +
+    FONTS.map((f) => `family=${f.import}`).join("&") +
+    "&display=swap";
+  document.head.appendChild(link);
+}
+
+export function Editor({ post }: { post: Post }) {
+  const router = useRouter();
+  const toast = useToast();
+  const supabase = useMemo(() => createClient(), []);
+
+  const initialPages: CanvasDoc[] = (post.pages?.length ? post.pages : [post.canvas]).filter(
+    (p): p is CanvasDoc => !!p && Array.isArray(p.elements)
+  );
+  const [allPages, setAllPages] = useState<CanvasDoc[]>(
+    initialPages.length ? initialPages : [{ bg: "#FFFFFF", elements: [] }]
+  );
+  const [pageIndex, setPageIndex] = useState(0);
+  const pageIndexRef = useRef(0);
+  const doc = allPages[pageIndex] ?? allPages[0];
+  /** Escreve sempre na página activa, mantendo a identidade estável do setter. */
+  const setDoc = useCallback((updater: CanvasDoc | ((d: CanvasDoc) => CanvasDoc)) => {
+    setAllPages((prev) => {
+      const i = Math.min(pageIndexRef.current, prev.length - 1);
+      const cur = prev[i];
+      const next = typeof updater === "function" ? (updater as (d: CanvasDoc) => CanvasDoc)(cur) : updater;
+      if (!next || next === cur) return prev;
+      const copy = prev.slice();
+      copy[i] = next;
+      return copy;
+    });
+  }, []);
+  const [past, setPast] = useState<CanvasDoc[]>([]);
+  const [future, setFuture] = useState<CanvasDoc[]>([]);
+  const [sel, setSel] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [guides, setGuides] = useState(true);
+  const [snapGuide, setSnapGuide] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const [tab, setTab] = useState<"props" | "layers" | "caption">("props");
+  const [panelOpen, setPanelOpen] = useState(false); // painel recolhido por omissão em mobile
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty" | "error">("saved");
+  const [title, setTitle] = useState(post.title);
+  const [caption, setCaption] = useState(post.caption ?? "");
+  const [hashtags, setHashtags] = useState(post.hashtags ?? "");
+  const [alt, setAlt] = useState(post.alt_text ?? "");
+  const [firstComment, setFirstComment] = useState(post.first_comment ?? "");
+  const [link, setLink] = useState(post.link ?? "");
+  const [status, setStatus] = useState<PostStatus>(post.status);
+  const [scheduled, setScheduled] = useState(toLocalInput(post.scheduled_at));
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewIdx, setPreviewIdx] = useState(0);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrText, setQrText] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteBase, setPaletteBase] = useState("#4F46E5");
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>("analogo");
+  const [analyseOpen, setAnalyseOpen] = useState(false);
+  const [captionToolOpen, setCaptionToolOpen] = useState(false);
+  const [resizeOpen, setResizeOpen] = useState(false);
+  const [carouselToolOpen, setCarouselToolOpen] = useState(false);
+  const [infoToolOpen, setInfoToolOpen] = useState(false);
+  const [resizeBusy, setResizeBusy] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [imageToolOpen, setImageToolOpen] = useState(false);
+  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  const [brand, setBrand] = useState<Brand | null>(null);
+  const [textOverflow, setTextOverflow] = useState(false);
+
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveSequence = useRef(0);
+  const firstRun = useRef(true);
+
+  const selected = doc.elements.find((e) => e.id === sel) ?? null;
+  const format = FORMATS[post.format];
+
+  // cores da marca activa ficam à frente da paleta em todos os seletores
+  const brandPalette = brand ? [brand.primary_color, brand.secondary_color, brand.accent_color] : null;
+
+  useEffect(() => {
+    loadFontLinks();
+    supabase
+      .from("brands")
+      .select("*")
+      .order("created_at")
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => setBrand((data as Brand) ?? null));
+  }, [supabase]);
+
+  /* ——— protecção contra perda de alterações por guardar ——— */
+  useEffect(() => {
+    if (saveState === "saved") return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [saveState]);
+
+  /* ——— histórico ——— */
+  const beginHistory = useCallback(() => {
+    setPast((p) => [...p.slice(-49), doc]);
+    setFuture([]);
+  }, [doc]);
+
+  const undo = useCallback(() => {
+    if (!past.length) return;
+    setFuture((f) => [doc, ...f]);
+    setDoc(past[past.length - 1]);
+    setPast((p) => p.slice(0, -1));
+    setSel(null);
+  }, [past, doc]);
+
+  const redo = useCallback(() => {
+    if (!future.length) return;
+    setPast((p) => [...p, doc]);
+    setDoc(future[0]);
+    setFuture((f) => f.slice(1));
+    setSel(null);
+  }, [future, doc, setDoc]);
+
+  /* ——— páginas do carrossel ——— */
+  useEffect(() => {
+    pageIndexRef.current = pageIndex;
+  }, [pageIndex]);
+
+  const gotoPage = useCallback((i: number) => {
+    setPageIndex(i);
+    pageIndexRef.current = i;
+    setSel(null);
+    setPast([]);
+    setFuture([]);
+  }, []);
+
+  const addPage = useCallback(
+    (mode: "duplicate" | "blank") => {
+      const base: CanvasDoc =
+        mode === "duplicate"
+          ? {
+              bg: doc.bg,
+              elements: doc.elements.map((e) => ({
+                ...e,
+                id: `el-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              })),
+            }
+          : { bg: doc.bg, elements: [] };
+      setAllPages((prev) => {
+        const next = prev.slice();
+        next.splice(pageIndexRef.current + 1, 0, base);
+        return next;
+      });
+      gotoPage(pageIndexRef.current + 1);
+      toast.push(mode === "duplicate" ? "Página duplicada" : "Página em branco criada");
+    },
+    [doc, gotoPage, toast]
+  );
+
+  const deletePage = useCallback(
+    (i: number) => {
+      setAllPages((prev) => (prev.length <= 1 ? prev : prev.filter((_, k) => k !== i)));
+      if (allPages.length <= 1) return;
+      const next = i < pageIndexRef.current ? pageIndexRef.current - 1 : Math.min(pageIndexRef.current, allPages.length - 2);
+      gotoPage(Math.max(0, next));
+      toast.push(`Página ${i + 1} removida`, "info");
+    },
+    [allPages.length, gotoPage, toast]
+  );
+
+  const movePage = useCallback(
+    (i: number, dir: -1 | 1) => {
+      const j = i + dir;
+      if (j < 0 || j >= allPages.length) return;
+      setAllPages((prev) => {
+        const next = prev.slice();
+        [next[i], next[j]] = [next[j], next[i]];
+        return next;
+      });
+      if (pageIndexRef.current === i) gotoPage(j);
+      else if (pageIndexRef.current === j) gotoPage(i);
+    },
+    [allPages.length, gotoPage]
+  );
+
+  const updateEl = useCallback((id: string, patch: Partial<CanvasElement>) => {
+    setDoc((d) => ({
+      ...d,
+      elements: d.elements.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    }));
+  }, []);
+
+  const commitEl = useCallback(
+    (id: string, patch: Partial<CanvasElement>) => {
+      beginHistory();
+      updateEl(id, patch);
+    },
+    [beginHistory, updateEl]
+  );
+
+  /* ——— autoguardado ——— */
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    setSaveState("dirty");
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    const sequence = ++saveSequence.current;
+    saveTimer.current = setTimeout(async () => {
+      setSaveState("saving");
+      const { error } = await supabase
+        .from("posts")
+        .update({
+          canvas: { ...allPages[0], version: 1 },
+          pages: allPages.map((p) => ({ ...p, version: 1 })),
+          title,
+          caption,
+          hashtags,
+          alt_text: alt,
+          first_comment: firstComment,
+          link,
+        })
+        .eq("id", post.id)
+        .select("id")
+        .single();
+      // Não deixar uma resposta antiga substituir o estado de um save mais recente.
+      if (sequence !== saveSequence.current) return;
+      setSaveState(error ? "error" : "saved");
+    }, 900);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [allPages, title, caption, hashtags, alt, firstComment, link, post.id, supabase]);
+
+  async function changeStatus(next: PostStatus) {
+    setStatus(next);
+    await supabase
+      .from("posts")
+      .update({
+        status: next,
+        scheduled_at: scheduled ? new Date(scheduled).toISOString() : null,
+      })
+      .eq("id", post.id);
+    toast.push(`Estado: ${STATUS_META[next].label}`);
+  }
+
+  async function saveSchedule(value: string) {
+    setScheduled(value);
+    await supabase
+      .from("posts")
+      .update({ scheduled_at: value ? new Date(value).toISOString() : null })
+      .eq("id", post.id);
+    toast.push(value ? "Data de publicação guardada" : "Agendamento removido");
+  }
+
+  /* ——— atalhos de teclado ——— */
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))
+      ) {
+        e.preventDefault();
+        redo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected) {
+        e.preventDefault();
+        beginHistory();
+        const copy = { ...selected, id: `el-${Date.now()}`, x: selected.x + 12, y: selected.y + 12 };
+        setDoc((d) => ({ ...d, elements: [...d.elements, copy] }));
+        setSel(copy.id);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
+        e.preventDefault();
+        setZoom(1);
+      } else if (selected && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        beginHistory();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        updateEl(selected.id, { x: selected.x + dx, y: selected.y + dy });
+      } else if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+        e.preventDefault();
+        beginHistory();
+        setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== sel) }));
+        setSel(null);
+        toast.push("Elemento removido");
+      } else if (e.key === "Escape") {
+        setSel(null);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sel, selected, undo, redo, beginHistory, setDoc, updateEl, setZoom, toast]);
+
+  /* ——— medir overflow do texto selecionado ——— */
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (!sel) {
+        setTextOverflow(false);
+        return;
+      }
+      const node = document.querySelector(`[data-el-id="${sel}"]`) as HTMLElement | null;
+      setTextOverflow(Boolean(node && node.scrollHeight > node.clientHeight + 4));
+    });
+    return () => cancelAnimationFrame(id);
+  }, [sel, doc]);
+
+  /* ——— adicionar elementos ——— */
+  function addElement(type: CanvasElement["type"]) {
+    beginHistory();
+    const id = `el-${Date.now()}`;
+    const W = post.width;
+    const H = post.height;
+    let el: CanvasElement;
+    if (type === "text") {
+      el = {
+        id,
+        type: "text",
+        x: Math.round(W * 0.15),
+        y: Math.round(H * 0.42),
+        w: Math.round(W * 0.7),
+        h: Math.round(H * 0.16),
+        text: "Texto novo",
+        fontSize: Math.round(W * 0.06),
+        weight: 700,
+        color: "#172033",
+        align: "center",
+      };
+    } else if (type === "rect") {
+      el = { id, type: "rect", x: Math.round(W * 0.3), y: Math.round(H * 0.35), w: Math.round(W * 0.4), h: Math.round(H * 0.3), fill: "#4F46E5", radius: 16 };
+    } else if (type === "ellipse") {
+      el = { id, type: "ellipse", x: Math.round(W * 0.35), y: Math.round(H * 0.3), w: Math.round(W * 0.3), h: Math.round(W * 0.3), fill: "#FF6B4A" };
+    } else {
+      el = { id, type: "rect", x: 0, y: 0, w: W, h: H, fill: "#FFFFFF" };
+    }
+    setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+    setSel(id);
+    setTab("props");
+  }
+
+  function addLogo() {
+    beginHistory();
+    const id = `el-${Date.now()}`;
+    const name = brand?.name ?? "A tua marca";
+    const el: CanvasElement = {
+      id,
+      type: "text",
+      x: Math.round(post.width * 0.06),
+      y: Math.round(post.height * 0.9),
+      w: Math.round(post.width * 0.5),
+      h: Math.round(post.height * 0.06),
+      text: name,
+      fontSize: Math.round(post.width * 0.032),
+      weight: 800,
+      color: brand?.primary_color ?? "#4F46E5",
+      align: "left",
+    };
+    setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+    setSel(id);
+    setTab("props");
+    toast.push("Logótipo da marca adicionado");
+  }
+
+  function onImagePick(file: File) {
+    if (file.size > 8 * 1024 * 1024) {
+      toast.push("Imagem demasiado grande (máx. 8 MB)", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      beginHistory();
+      const id = `el-${Date.now()}`;
+      const el: CanvasElement = {
+        id,
+        type: "image",
+        x: Math.round(post.width * 0.15),
+        y: Math.round(post.height * 0.2),
+        w: Math.round(post.width * 0.7),
+        h: Math.round(post.height * 0.6),
+        src: String(reader.result),
+        fit: "cover",
+        radius: 16,
+      };
+      setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+      setSel(id);
+      setTab("props");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function replaceImage(file: File) {
+    if (!sel) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      commitEl(sel, { src: String(reader.result) });
+      toast.push("Imagem substituída — o layout mantém-se");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  /* ——— remover fundo (fundos lisos) ——— */
+  async function removeBackground() {
+    const el = selected;
+    if (!el || el.type !== "image" || !el.src) return;
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const i = new Image();
+        i.crossOrigin = "anonymous";
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error("img"));
+        i.src = el.src!;
+      });
+      const max = 1400;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      if (!ctx) throw new Error("ctx");
+      ctx.drawImage(img, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h);
+      const px = data.data;
+
+      // cor de fundo = média dos cantos
+      let r0 = 0, g0 = 0, b0 = 0, n = 0;
+      for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
+        const i = (y * w + x) * 4;
+        r0 += px[i]; g0 += px[i + 1]; b0 += px[i + 2]; n++;
+      }
+      r0 /= n; g0 /= n; b0 /= n;
+
+      const T = 42; // tolerância principal
+      const T2 = T * 1.9; // margem de suavização
+      const dist = (i: number) => {
+        const dr = px[i] - r0, dg = px[i + 1] - g0, db = px[i + 2] - b0;
+        return Math.sqrt(dr * dr + dg * dg + db * db);
+      };
+
+      // preenchimento a partir das bordas: só remove fundo ligado à moldura
+      const seen = new Uint8Array(w * h);
+      const queue: number[] = [];
+      for (let x = 0; x < w; x++) {
+        queue.push(x, (h - 1) * w + x);
+      }
+      for (let y = 0; y < h; y++) {
+        queue.push(y * w, y * w + w - 1);
+      }
+      while (queue.length) {
+        const p = queue.pop()!;
+        if (seen[p]) continue;
+        seen[p] = 1;
+        const i = p * 4;
+        if (dist(i) > T) continue;
+        const x = p % w;
+        px[i + 3] = 0;
+        if (x > 0 && !seen[p - 1]) queue.push(p - 1);
+        if (x < w - 1 && !seen[p + 1]) queue.push(p + 1);
+        if (p - w >= 0 && !seen[p - w]) queue.push(p - w);
+        if (p + w < w * h && !seen[p + w]) queue.push(p + w);
+      }
+      // suavizar a orla (pixels claros junto ao recorte ficam semitransparentes)
+      for (let p = 0; p < w * h; p++) {
+        const i = p * 4;
+        if (px[i + 3] !== 0) {
+          const d = dist(i);
+          if (d < T2) px[i + 3] = Math.round(255 * ((d - T) / (T2 - T)));
+        }
+      }
+
+      ctx.putImageData(data, 0, 0);
+      const url = c.toDataURL("image/png");
+      commitEl(el.id, { src: url, crop: null });
+      toast.push("Fundo removido — afina com o zoom do enquadramento");
+    } catch {
+      toast.push("Não foi possível remover o fundo desta imagem.", "error");
+    }
+  }
+
+  /* ——— arrastar e redimensionar ——— */
+  function startGesture(e: React.PointerEvent, el: CanvasElement, mode: "move" | "resize") {
+    e.preventDefault();
+    e.stopPropagation();
+    setSel(el.id);
+    setTab("props");
+    beginHistory();
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const scale = rect.width / post.width;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const orig = { x: el.x, y: el.y, w: el.w, h: el.h };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - sx) / scale);
+      const dy = Math.round((ev.clientY - sy) / scale);
+      if (mode === "move") {
+        const others = doc.elements.filter((item) => item.id !== el.id);
+        const xTargets = [0, post.width / 2, post.width, ...others.flatMap((item) => [item.x, item.x + item.w / 2, item.x + item.w])];
+        const yTargets = [0, post.height / 2, post.height, ...others.flatMap((item) => [item.y, item.y + item.h / 2, item.y + item.h])];
+        const snap = (pos: number, size: number, targets: number[]) => {
+          let best = { pos, guide: null as number | null, distance: 10 };
+          for (const anchor of [pos, pos + size / 2, pos + size]) {
+            for (const target of targets) {
+              const distance = Math.abs(anchor - target);
+              if (distance < best.distance) best = { pos: pos + target - anchor, guide: target, distance };
+            }
+          }
+          return best;
+        };
+        const x = snap(orig.x + dx, orig.w, xTargets);
+        const y = snap(orig.y + dy, orig.h, yTargets);
+        setSnapGuide({ x: x.guide, y: y.guide });
+        updateEl(el.id, { x: x.pos, y: y.pos });
+      } else {
+        setSnapGuide({ x: null, y: null });
+        updateEl(el.id, { w: Math.max(24, orig.w + dx), h: Math.max(16, orig.h + dy) });
+      }
+    };
+    const onUp = () => {
+      setSnapGuide({ x: null, y: null });
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp, { once: true });
+    window.addEventListener("pointercancel", onUp, { once: true });
+  }
+
+  /* ——— exportar ——— */
+  async function exportAs(type: "png" | "jpg") {
+    setExportOpen(false);
+    try {
+      toast.push("A exportar…");
+      const blob = await renderToBlob(doc, post.width, post.height, type);
+      downloadBlob(blob, `${slug(title)}.${type}`);
+      toast.push(`Publicação exportada em ${type.toUpperCase()}`);
+    } catch {
+      toast.push("Falha na exportação", "error");
+    }
+  }
+
+  /** Projecto completo em JSON — reabre com todos os elementos editáveis. */
+  function exportProject() {
+    setExportOpen(false);
+    const project = {
+      app: "AngoSocial",
+      version: 1,
+      title,
+      format: post.format,
+      width: post.width,
+      height: post.height,
+      pages: allPages.map((p) => ({ version: 1, ...p })),
+      caption,
+      hashtags,
+      altText: alt,
+      firstComment,
+      link,
+      status,
+      scheduledAt: scheduled || null,
+      exportedAt: new Date().toISOString(),
+    };
+    downloadBlob(
+      new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }),
+      `${slug(title)}.json`
+    );
+    toast.push("Projeto exportado em JSON — todos os elementos continuam editáveis");
+  }
+
+  /* ——— ferramentas de conteúdo ——— */
+  function autoFixAll() {
+    beginHistory();
+    let fixed = 0;
+    setAllPages((prev) =>
+      prev.map((page) => {
+        const res = autoFixDoc(page, post.width, post.height);
+        fixed += res.fixed;
+        return res.doc;
+      })
+    );
+    toast.push(
+      fixed > 0
+        ? `${fixed} ajuste${fixed === 1 ? "" : "s"} aplicado${fixed === 1 ? "" : "s"} no canvas`
+        : "Nada a corrigir no canvas — trata dos avisos de legenda"
+    );
+  }
+
+  async function createResized(
+    targets: { key: string; w: number; h: number; label: string }[]
+  ) {
+    if (!targets.length) return;
+    setResizeBusy(true);
+    const created: string[] = [];
+    for (const t of targets) {
+      const pagesOut = allPages.map((pg) =>
+        adaptDoc(pg, { w: post.width, h: post.height }, { w: t.w, h: t.h })
+      );
+      const { data, error } = await supabase
+        .from("posts")
+        .insert({
+          title: `${title} · ${t.w}×${t.h}`,
+          format: t.key.startsWith("custom") ? "custom" : t.key,
+          width: t.w,
+          height: t.h,
+          canvas: { ...pagesOut[0], version: 1 },
+          pages: pagesOut.map((pg) => ({ ...pg, version: 1 })),
+          caption,
+          hashtags,
+          alt_text: alt,
+          status: "rascunho",
+        })
+        .select("id")
+        .single();
+      if (!error && data) created.push(String(data.id));
+    }
+    setResizeBusy(false);
+    if (!created.length) {
+      toast.push("Não foi possível criar as versões.", "error");
+      return;
+    }
+    setResizeOpen(false);
+    toast.push(`${created.length} versão${created.length === 1 ? "" : "ões"} criada${created.length === 1 ? "" : "s"} em «Meus conteúdos»`);
+    if (created.length === 1) {
+      router.push(`/editor/${created[0]}`);
+    } else {
+      router.push("/conteudos");
+    }
+  }
+
+  /* ——— atalho ?ferramenta= vindo da página de ferramentas ——— */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search).get("ferramenta");
+    if (!q) return;
+    const open: Record<string, (v: boolean) => void> = {
+      analisador: setAnalyseOpen,
+      legendas: setCaptionToolOpen,
+      carrossel: setCarouselToolOpen,
+      infografico: setInfoToolOpen,
+      redimensionar: setResizeOpen,
+      paletas: setPaletteOpen,
+      ia: setAiOpen,
+      imagem: setImageToolOpen,
+    };
+    open[q]?.(true);
+  }, []);
+
+  /* ——— ferramentas de conteúdo ——— */
+  const paletteColors = useMemo(
+    () => generatePalette(paletteBase, paletteMode),
+    [paletteBase, paletteMode]
+  );
+
+  function applyPaletteBg(color: string) {
+    beginHistory();
+    setDoc({ ...doc, bg: color });
+    toast.push(`Fundo ${color} aplicado`);
+  }
+
+  function addPaletteSamples(colors: string[]) {
+    beginHistory();
+    const size = Math.round(Math.min(post.width, post.height) * 0.15);
+    const gap = Math.round(size * 0.14);
+    const totalW = size * colors.length + gap * (colors.length - 1);
+    const startX = Math.round((post.width - totalW) / 2);
+    const y = Math.round(post.height - size - post.height * 0.07);
+    const els: CanvasElement[] = colors.map((c, i) => ({
+      id: `el-${Date.now()}-${i}`,
+      type: "rect",
+      x: startX + i * (size + gap),
+      y,
+      w: size,
+      h: size,
+      fill: c,
+      radius: Math.round(size * 0.14),
+    }));
+    setDoc((d) => ({ ...d, elements: [...d.elements, ...els] }));
+    setPaletteOpen(false);
+    toast.push("Amostras de cor adicionadas ao canvas");
+  }
+
+  async function savePaletteToBrand(colors: string[]) {
+    if (!brand) return;
+    const patch = { primary_color: colors[0], secondary_color: colors[2], accent_color: colors[4] };
+    const { error } = await supabase.from("brands").update(patch).eq("id", brand.id);
+    if (error) {
+      toast.push("Não foi possível guardar a paleta na marca.", "error");
+      return;
+    }
+    setBrand({ ...brand, ...patch });
+    toast.push(`Paleta guardada na marca «${brand.name}»`);
+  }
+
+  /** Exporta todas as páginas do carrossel, numeradas pela ordem. */
+  async function exportAll(type: "png" | "jpg") {
+    setExportOpen(false);
+    try {
+      toast.push(`A exportar ${allPages.length} páginas…`);
+      for (let i = 0; i < allPages.length; i++) {
+        const blob = await renderToBlob(allPages[i], post.width, post.height, type);
+        downloadBlob(blob, `${slug(title)}-${String(i + 1).padStart(2, "0")}.${type}`);
+        await new Promise((r) => setTimeout(r, 320));
+      }
+      toast.push(`Carrossel exportado: ${allPages.length} páginas em ${type.toUpperCase()}`);
+    } catch {
+      toast.push("Falha na exportação do carrossel", "error");
+    }
+  }
+
+  async function copyText(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.push(`${what} copiado`);
+    } catch {
+      toast.push("Não foi possível copiar", "error");
+    }
+    setExportOpen(false);
+  }
+
+  /* ——— aplicar identidade ——— */
+  function applyBrand() {
+    if (!brand) return;
+    beginHistory();
+    const map: Record<string, string> = {
+      "#4F46E5": brand.primary_color,
+      "#FF6B4A": brand.secondary_color,
+      "#172033": brand.accent_color,
+    };
+    setDoc((d) => ({
+      ...d,
+      elements: d.elements.map((e) => ({
+        ...e,
+        fill: e.fill ? (map[e.fill] ?? e.fill) : e.fill,
+        color: e.color ? (map[e.color] ?? e.color) : e.color,
+      })),
+    }));
+    toast.push(`Identidade «${brand.name}» aplicada`);
+  }
+
+  const baseW = post.height > post.width ? 360 : 560;
+  const outOfBounds = selected
+    ? selected.x < 0 ||
+      selected.y < 0 ||
+      selected.x + selected.w > post.width ||
+      selected.y + selected.h > post.height
+    : false;
+
+  const tools: { key: string; label: string; icon: React.ReactNode; action?: () => void }[] = [
+    { key: "select", label: "Selecionar", icon: <CursorIcon />, action: () => setSel(null) },
+    { key: "text", label: "Texto", icon: <IconType width={18} height={18} />, action: () => addElement("text") },
+    { key: "image", label: "Imagem", icon: <IconImage width={18} height={18} /> },
+    { key: "imagem-tools", label: "Ferramentas de imagem", icon: <IconSparkle width={18} height={18} />, action: () => setImageToolOpen(true) },
+    { key: "shapes", label: "Formas", icon: <IconSquare width={18} height={18} />, action: () => setShapeMenuOpen((v) => !v) },
+    { key: "logo", label: "Logótipo", icon: <IconStar width={18} height={18} />, action: addLogo },
+    { key: "qr", label: "Código QR", icon: <QrIcon />, action: () => setQrOpen(true) },
+    { key: "palette", label: "Paletas de cor", icon: <IconSparkle width={18} height={18} />, action: () => setPaletteOpen(true) },
+    { key: "ai", label: "AngoSocial AI", icon: <IconSparkle width={18} height={18} />, action: () => setAiOpen(true) },
+    { key: "analyse", label: "Analisador de conteúdo", icon: <AnalyseIcon />, action: () => setAnalyseOpen(true) },
+    { key: "caption", label: "Gerador de legendas", icon: <IconMessage width={18} height={18} />, action: () => setCaptionToolOpen(true) },
+    { key: "carousel", label: "Criador de carrosséis", icon: <IconLayers width={18} height={18} />, action: () => setCarouselToolOpen(true) },
+    { key: "infographic", label: "Criador de infográficos", icon: <IconList width={18} height={18} />, action: () => setInfoToolOpen(true) },
+    { key: "resize", label: "Redimensionamento inteligente", icon: <IconGrid width={18} height={18} />, action: () => setResizeOpen(true) },
+    { key: "bg", label: "Fundo", icon: <PaletteIcon />, action: () => { setSel(null); setTab("props"); } },
+  ];
+
+  async function createQr() {
+    const text = qrText.trim();
+    if (!text) return;
+    try {
+      const dataUrl = await QRCode.toDataURL(text, {
+        margin: 1,
+        width: 512,
+        errorCorrectionLevel: "M",
+        color: { dark: "#172033", light: "#FFFFFF" },
+      });
+      beginHistory();
+      const id = `el-${Date.now()}`;
+      const size = Math.round(Math.min(post.width, post.height) * 0.32);
+      const el: CanvasElement = {
+        id,
+        type: "image",
+        x: Math.round((post.width - size) / 2),
+        y: Math.round((post.height - size) / 2),
+        w: size,
+        h: size,
+        src: dataUrl,
+        fit: "contain",
+        radius: 0,
+      };
+      setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+      setSel(id);
+      setTab("props");
+      setQrOpen(false);
+      setQrText("");
+      toast.push("Código QR adicionado ao canvas");
+    } catch {
+      toast.push("Não foi possível gerar o código QR.", "error");
+    }
+  }
+
+  return (
+    <div className="-mx-4 lg:-mx-8 -my-6 lg:-my-8 flex flex-col h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-4rem)]">
+      {/* barra superior */}
+      <header className="shrink-0 border-b border-border bg-surface px-3 lg:px-4 h-14 flex items-center gap-2 lg:gap-3">
+        <button
+          onClick={() => router.push("/conteudos")}
+          className="w-9 h-9 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
+          aria-label="Voltar aos conteúdos"
+        >
+          <IconX width={16} height={16} />
+        </button>
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          aria-label="Nome da publicação"
+          className="font-bold text-sm bg-transparent outline-none border-b border-transparent focus:border-primary min-w-0 flex-1 max-w-[240px] py-1"
+        />
+        <span
+          className={cn(
+            "text-xs font-semibold hidden sm:inline",
+            saveState === "saved" ? "text-ok" : saveState === "error" ? "text-bad" : "text-ink-2"
+          )}
+          role={saveState === "error" ? "alert" : "status"}
+          title={saveState === "error" ? "Não foi possível guardar. Verifica a ligação e altera novamente para tentar de novo." : undefined}
+        >
+          {saveState === "saved"
+            ? "Guardado ✓"
+            : saveState === "saving"
+              ? "A guardar…"
+              : saveState === "error"
+                ? "Erro ao guardar"
+                : "Alterações por guardar"}
+        </span>
+
+        <div className="flex-1" />
+
+        <details className="relative">
+          <summary className="list-none cursor-pointer h-9 px-3 rounded-lg border border-border hover:bg-surface-2 text-xs font-bold flex items-center gap-2 select-none">
+            Editar <IconChevronDown width={13} height={13} />
+          </summary>
+          <div className="absolute right-0 mt-2 w-48 card p-2 shadow-[var(--shadow-card)] z-50">
+            <div className="px-2 pb-1 text-[10px] uppercase tracking-wide text-ink-2 font-bold">Histórico</div>
+            <button onClick={undo} disabled={!past.length} className="w-full text-left px-2 py-2 rounded-lg text-sm hover:bg-surface-2 disabled:opacity-40 flex items-center gap-2" title="Ctrl+Z">
+              <IconUndo width={15} height={15} /> Desfazer
+            </button>
+            <button onClick={redo} disabled={!future.length} className="w-full text-left px-2 py-2 rounded-lg text-sm hover:bg-surface-2 disabled:opacity-40 flex items-center gap-2" title="Ctrl+Shift+Z">
+              <IconRedo width={15} height={15} /> Refazer
+            </button>
+            <div className="border-t border-border my-1" />
+            <button onClick={() => setGuides((g) => !g)} className="w-full text-left px-2 py-2 rounded-lg text-sm hover:bg-surface-2 flex items-center gap-2" aria-pressed={guides}>
+              <IconEye width={15} height={15} /> Guias {guides ? "activadas" : "desactivadas"}
+            </button>
+          </div>
+        </details>
+
+        <Stamp status={status} key={status} className="stamp-settle hidden sm:inline-flex" />
+
+        <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }} className="hidden sm:inline-flex">
+          Pré-visualizar
+        </Button>
+
+        <div className="relative">
+          <Button size="sm" onClick={() => setExportOpen((v) => !v)}>
+            <IconDownload width={15} height={15} /> <span className="hidden sm:inline">Exportar</span>
+            <IconChevronDown width={13} height={13} />
+          </Button>
+          {exportOpen && (
+            <div className="absolute right-0 mt-2 w-56 card p-1.5 shadow-[var(--shadow-card)] z-50">
+              <button
+                onClick={() => exportAs("png")}
+                className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold hover:bg-surface-2"
+              >
+                Exportar PNG{allPages.length > 1 ? " (página actual)" : " (tamanho cheio)"}
+              </button>
+              <button
+                onClick={() => exportAs("jpg")}
+                className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold hover:bg-surface-2"
+              >
+                Exportar JPG
+              </button>
+              {allPages.length > 1 && (
+                <>
+                  <div className="border-t border-border my-1" />
+                  <button
+                    onClick={() => exportAll("png")}
+                    className="w-full text-left px-3 py-2 rounded-lg text-sm font-bold text-primary hover:bg-primary-soft flex items-center gap-2"
+                  >
+                    <IconDownload width={14} height={14} /> Exportar carrossel · {allPages.length} páginas
+                  </button>
+                </>
+              )}
+              <div className="border-t border-border my-1" />
+              <button
+                onClick={exportProject}
+                className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold hover:bg-surface-2 flex items-center gap-2"
+              >
+                <IconLayers width={14} height={14} /> Projeto editável (.json)
+              </button>
+              <button
+                onClick={() => copyText(caption, "Legenda")}
+                className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold hover:bg-surface-2 flex items-center gap-2"
+              >
+                <IconCopy width={14} height={14} /> Copiar legenda
+              </button>
+              <button
+                onClick={() => copyText(hashtags, "Hashtags")}
+                className="w-full text-left px-3 py-2 rounded-lg text-sm font-semibold hover:bg-surface-2 flex items-center gap-2"
+              >
+                <IconCopy width={14} height={14} /> Copiar hashtags
+              </button>
+              <p className="px-3 py-2 text-[11px] leading-snug text-ink-2">
+                O projecto vive em JSON: cada texto, forma e imagem continua editável quando voltares.
+              </p>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* corpo — em <lg: ferramentas (auto) / canvas (única região com scroll) / gaveta (auto) */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] lg:grid-cols-[3.5rem_1fr_18.5rem] lg:grid-rows-none">
+        {/* ferramentas */}
+        <div className="lg:border-r border-border bg-surface flex lg:flex-col gap-1 p-1.5 overflow-x-auto lg:overflow-visible border-b lg:border-b-0">
+          {tools.map((t) => (
+            <button
+              key={t.key}
+              onClick={t.key === "image" ? () => fileRef.current?.click() : t.action}
+              title={t.label}
+              aria-label={t.label}
+              className="w-10 h-10 shrink-0 rounded-[10px] grid place-items-center text-ink-2 hover:bg-surface-2 hover:text-ink transition-colors"
+            >
+              {t.icon}
+            </button>
+          ))}
+          {shapeMenuOpen && (
+            <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-surface-2 p-1" role="group" aria-label="Adicionar forma">
+              <button type="button" onClick={() => { addElement("rect"); setShapeMenuOpen(false); }} className="rounded-md px-2 py-1 text-xs font-semibold hover:bg-surface" aria-label="Adicionar retângulo">▭ Rectângulo</button>
+              <button type="button" onClick={() => { addElement("ellipse"); setShapeMenuOpen(false); }} className="rounded-md px-2 py-1 text-xs font-semibold hover:bg-surface" aria-label="Adicionar elipse">◯ Elipse</button>
+            </div>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => e.target.files?.[0] && onImagePick(e.target.files[0])}
+          />
+          <input
+            ref={replaceRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => e.target.files?.[0] && replaceImage(e.target.files[0])}
+          />
+        </div>
+
+        {/* canvas + páginas do carrossel */}
+        <div className="min-h-0 flex flex-col">
+          <div className="shrink-0 flex items-center gap-2 border-b border-border bg-surface px-3 py-2 overflow-x-auto">
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-ink-2">
+              {allPages.length > 1 ? `Carrossel · ${allPages.length}` : "Páginas"}
+            </span>
+            <div className="flex items-center gap-2">
+              {allPages.map((p, i) => (
+                <div key={i} className="relative shrink-0 pt-1.5">
+                  <button
+                    onClick={() => gotoPage(i)}
+                    aria-label={`Página ${i + 1}`}
+                    aria-current={i === pageIndex}
+                    className={cn(
+                      "block w-11 overflow-hidden rounded-[5px] transition-all",
+                      i === pageIndex
+                        ? "ring-2 ring-primary"
+                        : "ring-1 ring-border opacity-75 hover:opacity-100"
+                    )}
+                  >
+                    <CanvasRenderer doc={p} width={post.width} height={post.height} />
+                  </button>
+                  <span className="pointer-events-none absolute left-0 top-0 rounded-br bg-surface px-1 tnum text-[9px] font-bold text-ink-2 ring-1 ring-border">
+                    {i + 1}
+                  </span>
+                  {i === pageIndex && (
+                    <div className="absolute -top-0.5 right-0 flex gap-0.5">
+                      {allPages.length > 1 && (
+                        <>
+                          <button
+                            onClick={() => movePage(i, -1)}
+                            disabled={i === 0}
+                            aria-label="Mover página para trás"
+                            className="grid h-4 w-4 place-items-center rounded bg-surface text-[9px] font-bold text-ink-2 ring-1 ring-border hover:text-ink disabled:opacity-30"
+                          >
+                            ‹
+                          </button>
+                          <button
+                            onClick={() => movePage(i, 1)}
+                            disabled={i === allPages.length - 1}
+                            aria-label="Mover página para a frente"
+                            className="grid h-4 w-4 place-items-center rounded bg-surface text-[9px] font-bold text-ink-2 ring-1 ring-border hover:text-ink disabled:opacity-30"
+                          >
+                            ›
+                          </button>
+                          <button
+                            onClick={() => deletePage(i)}
+                            aria-label={`Remover página ${i + 1}`}
+                            className="grid h-4 w-4 place-items-center rounded bg-surface text-[9px] font-bold text-ink-2 ring-1 ring-border hover:text-ink"
+                          >
+                            ×
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="ml-1 flex shrink-0 items-center gap-1">
+              <button
+                onClick={() => addPage("duplicate")}
+                title="Duplicar a página actual"
+                className="h-7 rounded-[7px] border border-border px-2 text-[11px] font-bold text-ink-2 transition hover:border-ink-2 hover:text-ink"
+              >
+                + Duplicar
+              </button>
+              <button
+                onClick={() => addPage("blank")}
+                title="Nova página em branco"
+                className="h-7 rounded-[7px] border border-border px-2 text-[11px] font-bold text-ink-2 transition hover:border-ink-2 hover:text-ink"
+              >
+                + Branca
+              </button>
+            </div>
+            <span className="ml-auto shrink-0 tnum text-[11px] font-bold text-ink-2">
+              {pageIndex + 1}/{allPages.length}
+            </span>
+          </div>
+
+          <div
+            className="min-h-0 flex-1 overflow-auto bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex items-start justify-center"
+            onPointerDown={() => setSel(null)}
+          >
+          <div
+            ref={wrapRef}
+            className="editor-canvas relative shadow-[var(--shadow-card)] ring-1 ring-border"
+            style={{ width: Math.round(baseW * zoom), flexShrink: 0, "--editor-canvas-width": `${Math.round(baseW * zoom)}px` } as React.CSSProperties}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <CanvasRenderer doc={doc} width={post.width} height={post.height} priority />
+
+            {guides && (
+              <div
+                className="absolute pointer-events-none border-2 border-dashed"
+                style={{
+                  inset: `${(Math.min(post.width, post.height) * 0.05).toFixed(1)}px`,
+                  borderColor: "color-mix(in srgb, var(--primary) 55%, transparent)",
+                }}
+              />
+            )}
+
+            {snapGuide.x !== null && (
+              <div className="absolute inset-y-0 pointer-events-none z-40 border-l border-primary" style={{ left: `${(snapGuide.x / post.width) * 100}%` }} />
+            )}
+            {snapGuide.y !== null && (
+              <div className="absolute inset-x-0 pointer-events-none z-40 border-t border-primary" style={{ top: `${(snapGuide.y / post.height) * 100}%` }} />
+            )}
+
+            {doc.elements.map((el) => {
+              const isSel = el.id === sel;
+              const left = `${(el.x / post.width) * 100}%`;
+              const top = `${(el.y / post.height) * 100}%`;
+              const w = `${(el.w / post.width) * 100}%`;
+              const h = `${(el.h / post.height) * 100}%`;
+              return (
+                <div
+                  key={el.id}
+                  data-el-id={el.id}
+                  onPointerDown={(e) => startGesture(e, el, "move")}
+                  className={cn(
+                    "absolute cursor-move",
+                    isSel && "outline-2 outline-primary outline-offset-0"
+                  )}
+                  style={{ left, top, width: w, height: h, zIndex: isSel ? 30 : 10, touchAction: "none", userSelect: "none" }}
+                >
+                  {isSel && (
+                    <>
+                      <span
+                        onPointerDown={(e) => startGesture(e, el, "resize")}
+                        className="absolute -right-1.5 -bottom-1.5 w-3 h-3 bg-primary border-2 border-white rounded-sm cursor-nwse-resize shadow"
+                        aria-label="Redimensionar"
+                      />
+                      <span className="absolute -top-6 left-0 text-[10px] font-bold bg-primary text-white px-1.5 py-0.5 rounded tnum whitespace-nowrap">
+                        {el.type === "text"
+                          ? (el.text ?? "Texto").slice(0, 16)
+                          : el.type === "image"
+                            ? "Imagem"
+                            : el.type === "ellipse"
+                              ? "Elipse"
+                              : "Forma"}{" "}
+                        · {Math.round(el.w)}×{Math.round(el.h)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          </div>
+        </div>
+
+        {/* painel direito — gaveta inferior em <lg, colapsável */}
+        <aside
+          className={cn(
+            "border-t lg:border-t-0 lg:border-l border-border bg-surface flex flex-col min-h-0",
+            panelOpen && "max-lg:max-h-[45vh]"
+          )}
+        >
+          <div className="flex border-b border-border shrink-0">
+            {(
+              [
+                ["props", "Propriedades"],
+                ["layers", "Camadas"],
+                ["caption", "Legenda"],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => {
+                  setTab(k);
+                  setPanelOpen(true);
+                }}
+                className={cn(
+                  "flex-1 py-2.5 text-xs font-bold border-b-2 -mb-px transition-colors",
+                  tab === k
+                    ? "border-primary text-primary"
+                    : "border-transparent text-ink-2 hover:text-ink"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              onClick={() => setPanelOpen((v) => !v)}
+              aria-label={panelOpen ? "Recolher painel" : "Expandir painel"}
+              aria-expanded={panelOpen}
+              className="lg:hidden shrink-0 px-3.5 text-ink-2 hover:text-ink transition-colors"
+            >
+              <svg
+                className={cn("transition-transform duration-200", panelOpen ? "rotate-0" : "rotate-180")}
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 15l6-6 6 6" />
+              </svg>
+            </button>
+          </div>
+
+          <div className={cn("flex-1 overflow-y-auto p-4 space-y-4", !panelOpen && "max-lg:hidden")}>
+            {tab === "props" && (
+              <PropsPanel
+                selected={selected}
+                doc={doc}
+                post={post}
+                brand={brand}
+                guides={guides}
+                setGuides={setGuides}
+                updateEl={updateEl}
+                commitEl={commitEl}
+                setDoc={setDoc}
+                beginHistory={beginHistory}
+                setSel={setSel}
+                outOfBounds={outOfBounds}
+                textOverflow={textOverflow}
+                applyBrand={applyBrand}
+                onReplaceImage={() => replaceRef.current?.click()}
+                onRemoveBackground={removeBackground}
+                format={format}
+              />
+            )}
+
+            {tab === "layers" && (
+              <div className="space-y-1.5">
+                {[...doc.elements].reverse().map((el) => (
+                  <div
+                    key={el.id}
+                    onClick={() => setSel(el.id)}
+                    className={cn(
+                      "flex items-center gap-2 px-2.5 py-2 rounded-lg border cursor-pointer text-sm",
+                      el.id === sel
+                        ? "border-primary bg-primary-soft"
+                        : "border-border hover:bg-surface-2"
+                    )}
+                  >
+                    <span className="text-ink-2 shrink-0">
+                      {el.type === "text" ? (
+                        <IconType width={14} height={14} />
+                      ) : el.type === "image" ? (
+                        <IconImage width={14} height={14} />
+                      ) : (
+                        <IconSquare width={14} height={14} />
+                      )}
+                    </span>
+                    <span className="flex-1 truncate font-semibold">
+                      {el.type === "text"
+                        ? el.text || "Texto"
+                        : el.type === "image"
+                          ? "Imagem"
+                          : el.type === "ellipse"
+                            ? "Elipse"
+                            : "Retângulo"}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const idx = doc.elements.findIndex((x) => x.id === el.id);
+                        if (idx < doc.elements.length - 1) {
+                          beginHistory();
+                          const arr = [...doc.elements];
+                          [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+                          setDoc({ ...doc, elements: arr });
+                        }
+                      }}
+                      className="text-[10px] font-bold text-ink-2 hover:text-ink px-1"
+                      aria-label="Subir camada"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const idx = doc.elements.findIndex((x) => x.id === el.id);
+                        if (idx > 0) {
+                          beginHistory();
+                          const arr = [...doc.elements];
+                          [arr[idx], arr[idx - 1]] = [arr[idx - 1], arr[idx]];
+                          setDoc({ ...doc, elements: arr });
+                        }
+                      }}
+                      className="text-[10px] font-bold text-ink-2 hover:text-ink px-1"
+                      aria-label="Descer camada"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        beginHistory();
+                        const copy = { ...el, id: `el-${Date.now()}` };
+                        setDoc({ ...doc, elements: [...doc.elements, copy] });
+                        setSel(copy.id);
+                      }}
+                      className="text-ink-2 hover:text-ink"
+                      aria-label="Duplicar camada"
+                    >
+                      <IconCopy width={13} height={13} />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        beginHistory();
+                        setDoc({ ...doc, elements: doc.elements.filter((x) => x.id !== el.id) });
+                        if (sel === el.id) setSel(null);
+                      }}
+                      className="text-ink-2 hover:text-bad"
+                      aria-label="Apagar camada"
+                    >
+                      <IconTrash width={13} height={13} />
+                    </button>
+                  </div>
+                ))}
+                {doc.elements.length === 0 && (
+                  <p className="text-sm text-ink-2 text-center py-8">
+                    Sem elementos. Usa a barra lateral para adicionar texto, imagens ou formas.
+                  </p>
+                )}
+                <div className="pt-2 flex items-center gap-2 text-xs text-ink-2">
+                  <IconLayers width={14} height={14} /> {doc.elements.length} elemento(s) · 1 página
+                </div>
+              </div>
+            )}
+
+            {tab === "caption" && (
+              <div className="space-y-3.5">
+                <Field label="Legenda">
+                  <textarea
+                    value={caption}
+                    onChange={(e) => setCaption(e.target.value)}
+                    rows={4}
+                    placeholder="Escreve a legenda da publicação…"
+                    className="w-full rounded-[10px] border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 resize-y"
+                  />
+                </Field>
+                <Field label="Hashtags">
+                  <textarea
+                    value={hashtags}
+                    onChange={(e) => setHashtags(e.target.value)}
+                    rows={2}
+                    placeholder="#cafécentral #luanda"
+                    className="w-full rounded-[10px] border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 resize-y"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {["#angola", "#luanda", "#promoção", "#novidade"].map((h) => (
+                      <button
+                        key={h}
+                        onClick={() =>
+                          setHashtags((v) => (v.includes(h) ? v : `${v} ${h}`.trim()))
+                        }
+                        className="text-[11px] font-bold px-2 py-1 rounded-full border border-border text-ink-2 hover:border-primary hover:text-primary"
+                      >
+                        {h}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Texto alternativo (acessibilidade)">
+                  <textarea
+                    value={alt}
+                    onChange={(e) => setAlt(e.target.value)}
+                    rows={2}
+                    placeholder="Descrição para leitores de ecrã"
+                    className="w-full rounded-[10px] border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 resize-y"
+                  />
+                </Field>
+                <Field label="Primeiro comentário">
+                  <input
+                    value={firstComment}
+                    onChange={(e) => setFirstComment(e.target.value)}
+                    placeholder="Comentário automático com hashtags"
+                    className="w-full h-9 rounded-[10px] border border-border bg-surface px-3 text-sm outline-none focus:border-primary"
+                  />
+                </Field>
+                <Field label="Link">
+                  <input
+                    value={link}
+                    onChange={(e) => setLink(e.target.value)}
+                    placeholder="https://…"
+                    className="w-full h-9 rounded-[10px] border border-border bg-surface px-3 text-sm outline-none focus:border-primary"
+                  />
+                </Field>
+
+                <div className="border-t border-border pt-4 space-y-3.5">
+                  <Field label="Estado">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(Object.keys(STATUS_META) as PostStatus[]).map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => changeStatus(s)}
+                          className={cn(
+                            "text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition-all",
+                            status === s
+                              ? "border-primary bg-primary-soft text-primary ring-2 ring-primary/20"
+                              : "border-border text-ink-2 hover:text-ink"
+                          )}
+                        >
+                          {STATUS_META[s].label}
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field label="Data de publicação">
+                    <input
+                      type="datetime-local"
+                      value={scheduled}
+                      onChange={(e) => saveSchedule(e.target.value)}
+                      className="w-full h-9 rounded-[10px] border border-border bg-surface px-3 text-sm tnum outline-none focus:border-primary"
+                    />
+                  </Field>
+                  <p className="text-xs text-ink-2">
+                    A publicação direta nas redes chega numa fase futura — por agora,
+                    exporta e publica, ou agenda no calendário.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* zoom */}
+      <div className="flex absolute bottom-20 right-3 lg:bottom-5 lg:right-[19.5rem] items-center gap-1 bg-surface border border-border rounded-full px-1.5 py-1 shadow-[var(--shadow-card)] z-20">
+        <button
+          onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
+          className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+          aria-label="Diminuir zoom"
+        >
+          −
+        </button>
+        <span className="tnum text-xs font-bold w-11 text-center">{Math.round(zoom * 100)}%</span>
+        <button
+          onClick={() => setZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))}
+          className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+          aria-label="Aumentar zoom"
+        >
+          +
+        </button>
+      </div>
+
+      {/* pré-visualização */}
+      {qrOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onClick={() => setQrOpen(false)}>
+          <div
+            className="card w-full max-w-sm space-y-4 p-5"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="Adicionar código QR"
+          >
+            <h3 className="text-base font-extrabold">Adicionar código QR</h3>
+            <p className="text-xs text-ink-2">
+              Cola um link ou texto — o QR entra no canvas como imagem e sai na exportação.
+            </p>
+            <input
+              autoFocus
+              value={qrText}
+              onChange={(e) => setQrText(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && createQr()}
+              placeholder="https://cafecentral.ao…"
+              aria-label="Conteúdo do QR"
+              className="input w-full"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setQrOpen(false)}
+                className="h-10 px-4 rounded-xl border border-border text-sm font-bold text-ink-2 transition hover:text-ink"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={createQr}
+                disabled={!qrText.trim()}
+                className="h-10 px-4 rounded-xl bg-primary text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+              >
+                Criar QR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {imageToolOpen && (
+        <ImageTool
+          brand={brand}
+          selectedSrc={selected && selected.type === "image" && selected.src ? selected.src : null}
+          onReplaceImage={(src) => {
+            if (!selected || selected.type !== "image") return;
+            commitEl(selected.id, { src });
+            toast.push("Imagem substituída (Ctrl+Z para desfazer)");
+          }}
+          onInsertImage={(src, w, h) => {
+            beginHistory();
+            const W = post.width;
+            const H = post.height;
+            const targetW = Math.round(W * 0.7);
+            const targetH = Math.round((targetW * h) / Math.max(1, w));
+            const id = `el-${Date.now()}`;
+            const el: CanvasElement = {
+              id,
+              type: "image",
+              x: Math.round((W - targetW) / 2),
+              y: Math.round((H - Math.min(targetH, Math.round(H * 0.8))) / 2),
+              w: targetW,
+              h: targetH,
+              src,
+              fit: "contain",
+            };
+            setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+            setSel(id);
+            setTab("props");
+            toast.push("Imagem inserida no canvas");
+          }}
+          onClose={() => setImageToolOpen(false)}
+        />
+      )}
+
+      {aiOpen && (
+        <AiTool
+          brand={brand}
+          selectedText={
+            selected && selected.type === "text" ? String(selected.text ?? "") : ""
+          }
+          onInsertText={(textContent) => {
+            beginHistory();
+            const id = `el-${Date.now()}`;
+            const W = post.width;
+            const H = post.height;
+            const size = Math.round(W * 0.05);
+            const el: CanvasElement = {
+              id,
+              type: "text",
+              x: Math.round(W * 0.1),
+              y: Math.round(H * 0.15),
+              w: Math.round(W * 0.8),
+              h: Math.max(Math.round(size * 1.6), Math.round((textContent.split("\n").length || 1) * size * 1.3)),
+              text: textContent,
+              fontSize: size,
+              weight: 600,
+              color: "#172033",
+              align: "left",
+              lineHeight: 1.3,
+            };
+            setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+            setSel(id);
+            setTab("props");
+            setAiOpen(false);
+            toast.push("Texto da IA inserido — ajusta como qualquer elemento");
+          }}
+          onReplaceText={(textContent) => {
+            if (!selected || selected.type !== "text") return;
+            commitEl(selected.id, { text: textContent });
+            setAiOpen(false);
+            toast.push("Texto substituído (podes desfazer com Ctrl+Z)");
+          }}
+          onApplyCaption={(textContent) => {
+            setCaption(textContent);
+            setAiOpen(false);
+            toast.push("Legenda aplicada — vê no separador Legenda");
+          }}
+          onApplyBackground={(hex) => {
+            beginHistory();
+            setDoc({ ...doc, bg: hex });
+            toast.push(`Fundo ${hex} aplicado`);
+          }}
+          onClose={() => setAiOpen(false)}
+        />
+      )}
+
+      {analyseOpen && (
+        <AnalysePanel
+          pages={allPages}
+          width={post.width}
+          height={post.height}
+          title={title}
+          caption={caption}
+          hashtags={hashtags}
+          altText={alt}
+          brand={brand}
+          onAutoFix={autoFixAll}
+          onClose={() => setAnalyseOpen(false)}
+          copyText={copyText}
+        />
+      )}
+
+      {captionToolOpen && (
+        <CaptionPanel
+          brand={brand}
+          seedTitle={title}
+          onApply={(text, tags) => {
+            setCaption(text);
+            if (tags) setHashtags(tags);
+            setCaptionToolOpen(false);
+            toast.push("Legenda aplicada ao post");
+          }}
+          onClose={() => setCaptionToolOpen(false)}
+          copyText={copyText}
+        />
+      )}
+
+      {carouselToolOpen && (
+        <CarouselPanel
+          brand={brand}
+          width={post.width}
+          height={post.height}
+          onCreate={(pages, mode) => {
+            beginHistory();
+            if (mode === "replace") {
+              setAllPages(pages);
+              gotoPage(0);
+            } else {
+              setAllPages((prev) => [...prev, ...pages]);
+              gotoPage(allPages.length);
+            }
+            setCarouselToolOpen(false);
+            toast.push(`Carrossel com ${pages.length} páginas criado`);
+          }}
+          onClose={() => setCarouselToolOpen(false)}
+        />
+      )}
+
+      {infoToolOpen && (
+        <InfographicPanel
+          brand={brand}
+          width={post.width}
+          height={post.height}
+          onInsert={(els) => {
+            beginHistory();
+            setDoc((d) => ({ ...d, elements: [...d.elements, ...els] }));
+            setInfoToolOpen(false);
+            toast.push("Infográfico inserido — cada barra é um elemento editável");
+          }}
+          onClose={() => setInfoToolOpen(false)}
+        />
+      )}
+
+      {resizeOpen && (
+        <ResizePanel
+          width={post.width}
+          height={post.height}
+          pages={allPages.length}
+          busy={resizeBusy}
+          onCreate={createResized}
+          onClose={() => setResizeOpen(false)}
+        />
+      )}
+
+      {paletteOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-ink/60 grid place-items-center p-4"
+          onClick={() => setPaletteOpen(false)}
+        >
+          <div
+            className="bg-surface rounded-[16px] w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Gerador de paletas de cor"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold">Paletas de cor</h2>
+                <p className="text-xs text-ink-2">
+                  Harmonias geradas a partir de uma cor. Clica em HEX ou RGB para copiar.
+                </p>
+              </div>
+              <button onClick={() => setPaletteOpen(false)} aria-label="Fechar" className="text-ink-2">
+                <IconX width={18} height={18} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <label
+                className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-xl ring-1 ring-black/10"
+                style={{ background: paletteBase }}
+              >
+                <input
+                  type="color"
+                  value={paletteBase}
+                  onChange={(e) => setPaletteBase(e.target.value.toUpperCase())}
+                  aria-label="Cor base"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </label>
+              <input
+                value={paletteBase}
+                onChange={(e) => setPaletteBase(e.target.value.toUpperCase())}
+                aria-label="Código da cor base"
+                className="tnum h-10 w-[110px] rounded-lg border border-border bg-surface-2 px-2.5 text-sm font-bold uppercase outline-none focus:border-primary"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {[brand?.primary_color, brand?.secondary_color, brand?.accent_color]
+                  .filter((c): c is string => !!c)
+                  .map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => setPaletteBase(c.toUpperCase())}
+                      aria-label={`Usar ${c}`}
+                      title={`Usar ${c}`}
+                      className="h-7 w-7 rounded-md ring-1 ring-black/10"
+                      style={{ background: c }}
+                    />
+                  ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {PALETTE_MODES.map((m) => (
+                <button
+                  key={m.key}
+                  onClick={() => setPaletteMode(m.key)}
+                  aria-pressed={paletteMode === m.key}
+                  className={cn(
+                    "rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors",
+                    paletteMode === m.key
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border text-ink-2 hover:text-ink"
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-5 gap-2">
+              {paletteColors.map((c, i) => {
+                const [r, g, b] = hexToRgb(c);
+                return (
+                  <div key={`${c}-${i}`} className="space-y-1.5">
+                    <div className="h-20 rounded-lg ring-1 ring-black/10" style={{ background: c }} />
+                    <button
+                      onClick={() => copyText(c, `Cor ${c}`)}
+                      className="tnum w-full rounded-md bg-surface-2 py-1 text-[11px] font-bold uppercase"
+                      title={`Copiar ${c}`}
+                    >
+                      {c}
+                    </button>
+                    <button
+                      onClick={() => copyText(`rgb(${r}, ${g}, ${b})`, `RGB ${r},${g},${b}`)}
+                      className="tnum w-full rounded-md bg-surface-2 py-1 text-[10px] text-ink-2"
+                      title={`Copiar rgb(${r}, ${g}, ${b})`}
+                    >
+                      {r},{g},{b}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+              <Button size="sm" variant="secondary" onClick={() => applyPaletteBg(paletteColors[0])}>
+                Usar como fundo
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => addPaletteSamples(paletteColors)}>
+                Adicionar amostras
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!brand}
+                onClick={() => savePaletteToBrand(paletteColors)}
+              >
+                {brand ? `Guardar em «${brand.name}»` : "Sem marca"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {previewOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-ink/60 grid place-items-center p-4"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div
+            className="bg-surface rounded-[16px] w-full max-w-[400px] overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-full bg-primary text-white grid place-items-center text-xs font-extrabold">
+                  {(brand?.name ?? "AS")[0]}
+                </span>
+                <div>
+                  <p className="text-sm font-bold">{brand?.name ?? "A tua marca"}</p>
+                  <p className="text-[11px] text-ink-2">Pré-visualização Instagram</p>
+                </div>
+              </div>
+              <button onClick={() => setPreviewOpen(false)} aria-label="Fechar" className="text-ink-2">
+                <IconX width={18} height={18} />
+              </button>
+            </div>
+            <div className="relative">
+              <CanvasRenderer doc={allPages[previewIdx] ?? doc} width={post.width} height={post.height} />
+              {allPages.length > 1 && (
+                <>
+                  <button
+                    onClick={() => setPreviewIdx((i) => Math.max(0, i - 1))}
+                    disabled={previewIdx === 0}
+                    aria-label="Página anterior"
+                    className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-ink/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    onClick={() => setPreviewIdx((i) => Math.min(allPages.length - 1, i + 1))}
+                    disabled={previewIdx === allPages.length - 1}
+                    aria-label="Página seguinte"
+                    className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-ink/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
+                  >
+                    ›
+                  </button>
+                  <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-1">
+                    {allPages.map((_, i) => (
+                      <button
+                        key={i}
+                        onClick={() => setPreviewIdx(i)}
+                        aria-label={`Ver página ${i + 1}`}
+                        className={cn(
+                          "h-1.5 rounded-full transition-all",
+                          i === previewIdx ? "w-4 bg-white" : "w-1.5 bg-white/60"
+                        )}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="p-4 space-y-2">
+              <div className="flex gap-3 text-ink">
+                <HeartIcon /> <ChatIcon /> <SendIcon />
+              </div>
+              <p className="text-sm leading-snug">
+                <span className="font-bold">{brand?.name ?? "tumarca"}</span>{" "}
+                <span className="text-ink">{caption || "— sem legenda —"}</span>
+              </p>
+              {hashtags && <p className="text-sm text-primary">{hashtags}</p>}
+              <p className="text-xs text-ink-2">{alt ? `Alt: ${alt}` : "Sem texto alternativo"}</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ——— painel de propriedades ——— */
+const FILTER_KEYS = ["brightness", "contrast", "saturate", "sepia", "grayscale", "hue-rotate"] as const;
+type FilterKey = (typeof FILTER_KEYS)[number];
+
+/** Valor de um parâmetro do filtro (100 = neutro; hue-rotate usa graus). */
+function getFilterVal(filter: string | undefined, key: FilterKey): number {
+  if (!filter) return key === "hue-rotate" ? 0 : 100;
+  const m = filter.match(new RegExp(`${key}\\((-?\\d+(?:\\.\\d+)?)(%|deg)?\\)`));
+  if (!m) return key === "hue-rotate" ? 0 : 100;
+  return Number(m[1]);
+}
+
+function buildFilter(
+  filter: string | undefined,
+  key: FilterKey,
+  val: number,
+  base?: Partial<Record<FilterKey, number>>
+): string {
+  const parts = new Map<FilterKey, number>();
+  for (const k of FILTER_KEYS) {
+    parts.set(k, base?.[k] ?? getFilterVal(filter, k));
+  }
+  parts.set(key, val);
+  return [...parts.entries()]
+    .filter(([k, v]) => (k === "hue-rotate" ? v !== 0 : v !== 100))
+    .map(([k, v]) => (k === "hue-rotate" ? `${k}(${v}deg)` : `${k}(${v}%)`))
+    .join(" ");
+}
+
+const FILTER_PRESETS: { label: string; value: string }[] = [
+  { label: "Original", value: "" },
+  { label: "Preto e branco", value: "grayscale(100%)" },
+  { label: "Sépia", value: "sepia(65%) contrast(105%)" },
+  { label: "Quente", value: "saturate(120%) brightness(105%) hue-rotate(-8deg)" },
+  { label: "Frio", value: "saturate(110%) brightness(102%) hue-rotate(18deg)" },
+  { label: "Contraste alto", value: "contrast(135%) brightness(95%)" },
+  { label: "Suave", value: "brightness(108%) contrast(92%) saturate(90%)" },
+];
+
+function PropsPanel({
+  selected,
+  doc,
+  post,
+  brand,
+  guides,
+  setGuides,
+  updateEl,
+  commitEl,
+  setDoc,
+  beginHistory,
+  setSel,
+  outOfBounds,
+  textOverflow,
+  applyBrand,
+  onReplaceImage,
+  onRemoveBackground,
+  format,
+}: {
+  selected: CanvasElement | null;
+  doc: CanvasDoc;
+  post: Post;
+  brand: Brand | null;
+  guides: boolean;
+  setGuides: (v: boolean) => void;
+  updateEl: (id: string, patch: Partial<CanvasElement>) => void;
+  commitEl: (id: string, patch: Partial<CanvasElement>) => void;
+  setDoc: (d: CanvasDoc) => void;
+  beginHistory: () => void;
+  setSel: (id: string | null) => void;
+  outOfBounds: boolean;
+  textOverflow: boolean;
+  applyBrand: () => void;
+  onReplaceImage: () => void;
+  onRemoveBackground: () => void;
+  format?: { label: string; w: number; h: number };
+}) {
+  const brandColors = brand ? [brand.primary_color, brand.secondary_color, brand.accent_color] : null;
+  if (!selected) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-2 mb-2">
+            Fundo do canvas
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {palette(brandColors).map((c) => (
+              <button
+                key={c}
+                onClick={() => {
+                  beginHistory();
+                  setDoc({ ...doc, bg: c });
+                }}
+                aria-label={`Fundo ${c}`}
+                className={cn(
+                  "w-8 h-8 rounded-lg border-2 transition-transform",
+                  doc.bg.toLowerCase() === c.toLowerCase() ? "border-ink scale-110" : "border-border"
+                )}
+                style={{ background: c }}
+              />
+            ))}
+            <label className="w-8 h-8 rounded-lg border border-border grid place-items-center cursor-pointer text-[10px] font-bold text-ink-2">
+              +
+              <input
+                type="color"
+                value={doc.bg}
+                onChange={(e) => {
+                  beginHistory();
+                  setDoc({ ...doc, bg: e.target.value });
+                }}
+                className="sr-only"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="rounded-[10px] border border-border bg-surface-2/60 p-3 text-sm space-y-1.5">
+          <Row k="Formato" v={format?.label ?? post.format} />
+          <Row k="Dimensões" v={`${post.width} × ${post.height}`} />
+          <Row k="Elementos" v={String(doc.elements.length)} />
+          <Row k="Página" v="1 de 1" />
+        </div>
+
+        <label className="flex items-center justify-between text-sm font-semibold cursor-pointer">
+          Mostrar área segura e guias
+          <input
+            type="checkbox"
+            checked={guides}
+            onChange={(e) => setGuides(e.target.checked)}
+            className="w-4 h-4 accent-[var(--primary)]"
+          />
+        </label>
+
+        {brand && (
+          <div className="border-t border-border pt-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-2 mb-2">
+              Marca ativa · {brand.name}
+            </p>
+            <div className="flex gap-2 mb-3">
+              {[brand.primary_color, brand.secondary_color, brand.accent_color].map((c) => (
+                <span
+                  key={c}
+                  className="w-7 h-7 rounded-lg border border-border"
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+            <Button size="sm" variant="secondary" className="w-full" onClick={applyBrand}>
+              Aplicar identidade da marca
+            </Button>
+          </div>
+        )}
+
+        <p className="text-xs text-ink-2">
+          Seleciona um elemento no canvas para editar as suas propriedades.
+        </p>
+      </div>
+    );
+  }
+
+  const num = (label: string, key: "x" | "y" | "w" | "h", min?: number) => (
+    <label className="flex flex-col gap-1">
+      <span className="text-[11px] font-bold text-ink-2">{label}</span>
+      <input
+        type="number"
+        value={Math.round(selected[key])}
+        min={min}
+        onChange={(e) =>
+          commitEl(selected.id, { [key]: Number(e.target.value) } as Partial<CanvasElement>)
+        }
+        className="h-8 w-full rounded-lg border border-border bg-surface px-2 text-sm tnum outline-none focus:border-primary"
+      />
+    </label>
+  );
+
+  return (
+    <div className="space-y-4">
+      {(outOfBounds || textOverflow) && (
+        <div
+          role="status"
+          className="rounded-[10px] border border-warn/50 bg-warn/10 p-3 text-[13px] font-semibold text-warn leading-snug"
+        >
+          {outOfBounds && (
+            <p>⚠ Elemento fora da área segura — move ou redimensiona antes de exportar.</p>
+          )}
+          {textOverflow && <p>⚠ Texto a extrapolar a caixa — aumenta a caixa ou reduz o tamanho.</p>}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-ink-2">
+          {selected.type === "text" ? "Texto" : selected.type === "image" ? "Imagem" : "Forma"}
+        </p>
+        <button
+          onClick={() => {
+            beginHistory();
+            setDoc({ ...doc, elements: doc.elements.filter((x) => x.id !== selected.id) });
+            setSel(null);
+          }}
+          className="text-ink-2 hover:text-bad"
+          aria-label="Apagar elemento"
+        >
+          <IconTrash width={15} height={15} />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-4 gap-2">
+        {num("X", "x")}
+        {num("Y", "y")}
+        {num("L", "w", 8)}
+        {num("A", "h", 8)}
+      </div>
+
+      {selected.type === "text" && (
+        <>
+          <Field label="Conteúdo">
+            <textarea
+              value={selected.text ?? ""}
+              onChange={(e) => updateEl(selected.id, { text: e.target.value })}
+              rows={3}
+              className="w-full rounded-[10px] border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary resize-y"
+            />
+          </Field>
+          <Field label="Fonte">
+            <select
+              value={selected.fontFamily ?? "Archivo"}
+              onChange={(e) => commitEl(selected.id, { fontFamily: e.target.value })}
+              className="w-full h-9 rounded-[10px] border border-border bg-surface px-2.5 text-sm outline-none focus:border-primary"
+            >
+              {Object.entries(FONT_GROUPS).map(([group, fonts]) => (
+                <optgroup key={group} label={group}>
+                  {fonts.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Tamanho">
+              <input
+                type="number"
+                value={selected.fontSize ?? 48}
+                onChange={(e) => commitEl(selected.id, { fontSize: Number(e.target.value) })}
+                className="h-9 w-full rounded-[10px] border border-border bg-surface px-2.5 text-sm tnum outline-none focus:border-primary"
+              />
+            </Field>
+            <Field label="Peso">
+              <select
+                value={selected.weight ?? 500}
+                onChange={(e) => commitEl(selected.id, { weight: Number(e.target.value) })}
+                className="h-9 w-full rounded-[10px] border border-border bg-surface px-2.5 text-sm outline-none focus:border-primary"
+              >
+                {[400, 500, 600, 700, 800].map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="Cor">
+            <ColorRow colors={brandColors} value={selected.color ?? "#172033"} onChange={(c) => commitEl(selected.id, { color: c })} />
+          </Field>
+          <Field label="Alinhamento">
+            <div className="flex gap-1.5">
+              {(["left", "center", "right"] as const).map((a) => (
+                <button
+                  key={a}
+                  onClick={() => commitEl(selected.id, { align: a })}
+                  className={cn(
+                    "flex-1 h-9 rounded-lg border text-xs font-bold",
+                    (selected.align ?? "left") === a
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border text-ink-2"
+                  )}
+                >
+                  {a === "left" ? "← Esq." : a === "center" ? "Centro" : "Dir. →"}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Espaçamento">
+              <input
+                type="number"
+                value={selected.letterSpacing ?? 0}
+                onChange={(e) => commitEl(selected.id, { letterSpacing: Number(e.target.value) })}
+                className="h-9 w-full rounded-[10px] border border-border bg-surface px-2.5 text-sm tnum outline-none focus:border-primary"
+              />
+            </Field>
+            <Field label="Altura de linha">
+              <input
+                type="number"
+                step={0.1}
+                min={0.8}
+                value={selected.lineHeight ?? 1.2}
+                onChange={(e) => commitEl(selected.id, { lineHeight: Number(e.target.value) })}
+                className="h-9 w-full rounded-[10px] border border-border bg-surface px-2.5 text-sm tnum outline-none focus:border-primary"
+              />
+            </Field>
+          </div>
+
+          <Field label="Estilo">
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => commitEl(selected.id, { italic: !selected.italic })}
+                aria-pressed={!!selected.italic}
+                className={cn(
+                  "h-9 flex-1 rounded-lg border text-xs font-bold italic transition-colors",
+                  selected.italic ? "border-primary bg-primary-soft text-primary" : "border-border text-ink-2"
+                )}
+              >
+                Itálico
+              </button>
+              <button
+                onClick={() => commitEl(selected.id, { uppercase: !selected.uppercase })}
+                aria-pressed={!!selected.uppercase}
+                className={cn(
+                  "h-9 flex-1 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors",
+                  selected.uppercase ? "border-primary bg-primary-soft text-primary" : "border-border text-ink-2"
+                )}
+              >
+                Aa
+              </button>
+            </div>
+          </Field>
+
+          <Field label="Sombra">
+            {selected.shadow ? (
+              <div className="space-y-2 rounded-[10px] border border-border bg-surface-2/50 p-2.5">
+                {(
+                  [
+                    ["x", "Deslocar X", -40, 40],
+                    ["y", "Deslocar Y", -40, 40],
+                    ["blur", "Desfoque", 0, 60],
+                  ] as const
+                ).map(([k, label, min, max]) => (
+                  <label key={k} className="block">
+                    <span className="mb-1 flex justify-between text-[11px] font-bold text-ink-2">
+                      {label}
+                      <span className="tnum">{selected.shadow?.[k] ?? 0}</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      value={selected.shadow?.[k] ?? 0}
+                      onChange={(e) =>
+                        updateEl(selected.id, {
+                          shadow: { ...(selected.shadow ?? { x: 0, y: 6, blur: 14, color: "#17203355" }), [k]: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full accent-[var(--primary)]"
+                    />
+                  </label>
+                ))}
+                <div className="flex items-center gap-2">
+                  <ColorRow
+                    colors={brandColors}
+                    value={selected.shadow.color}
+                    onChange={(c) =>
+                      updateEl(selected.id, { shadow: { ...(selected.shadow ?? { x: 0, y: 6, blur: 14, color: c }), color: c } })
+                    }
+                  />
+                  <button
+                    onClick={() => commitEl(selected.id, { shadow: null })}
+                    className="ml-auto text-[11px] font-bold text-ink-2 hover:text-ink"
+                  >
+                    Remover
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() =>
+                  commitEl(selected.id, { shadow: { x: 0, y: 6, blur: 14, color: "#17203366" } })
+                }
+                className="h-9 w-full rounded-lg border border-dashed border-border text-xs font-bold text-ink-2 transition hover:border-primary hover:text-primary"
+              >
+                + Adicionar sombra
+              </button>
+            )}
+          </Field>
+
+          <Field label="Contorno">
+            {selected.stroke ? (
+              <div className="space-y-2 rounded-[10px] border border-border bg-surface-2/50 p-2.5">
+                <label className="block">
+                  <span className="mb-1 flex justify-between text-[11px] font-bold text-ink-2">
+                    Espessura
+                    <span className="tnum">{selected.stroke.width}px</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={14}
+                    value={selected.stroke.width}
+                    onChange={(e) =>
+                      updateEl(selected.id, {
+                        stroke: { ...selected.stroke!, width: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full accent-[var(--primary)]"
+                  />
+                </label>
+                <div className="flex items-center gap-2">
+                  <ColorRow
+                    colors={brandColors}
+                    value={selected.stroke.color}
+                    onChange={(c) => updateEl(selected.id, { stroke: { ...selected.stroke!, color: c } })}
+                  />
+                  <button
+                    onClick={() => commitEl(selected.id, { stroke: null })}
+                    className="ml-auto text-[11px] font-bold text-ink-2 hover:text-ink"
+                  >
+                    Remover
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => commitEl(selected.id, { stroke: { width: 3, color: "#FFFFFF" } })}
+                className="h-9 w-full rounded-lg border border-dashed border-border text-xs font-bold text-ink-2 transition hover:border-primary hover:text-primary"
+              >
+                + Adicionar contorno
+              </button>
+            )}
+          </Field>
+        </>
+      )}
+
+      {(selected.type === "rect" || selected.type === "ellipse" || selected.type === "line") && (
+        <>
+          <Field label="Cor de preenchimento">
+            <ColorRow colors={brandColors} value={selected.fill ?? "#4F46E5"} onChange={(c) => commitEl(selected.id, { fill: c })} />
+          </Field>
+          {selected.type === "rect" && (
+            <Field label="Canto (raio)">
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, Math.min(selected.w, selected.h) / 2)}
+                value={selected.radius ?? 0}
+                onChange={(e) => updateEl(selected.id, { radius: Number(e.target.value) })}
+                className="w-full accent-[var(--primary)]"
+              />
+            </Field>
+          )}
+        </>
+      )}
+
+      {selected.type === "image" && (
+        <>
+          <Button size="sm" variant="secondary" className="w-full" onClick={onReplaceImage}>
+            Substituir imagem
+          </Button>
+          <Field label="Ajuste">
+            <div className="flex gap-1.5">
+              {(["cover", "contain"] as const).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => commitEl(selected.id, { fit: f })}
+                  className={cn(
+                    "flex-1 h-9 rounded-lg border text-xs font-bold",
+                    (selected.fit ?? "cover") === f
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border text-ink-2"
+                  )}
+                >
+                  {f === "cover" ? "Preencher" : "Caber"}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Field label="Filtros">
+            <div className="flex flex-wrap gap-1.5">
+              {FILTER_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  onClick={() => commitEl(selected.id, { filter: p.value })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors",
+                    (selected.filter ?? "") === p.value
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border text-ink-2 hover:text-ink"
+                  )}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+
+          <Field label="Brilho, contraste e cor">
+            <div className="space-y-2.5">
+              {(
+                [
+                  ["brightness", "Brilho", 50, 160],
+                  ["contrast", "Contraste", 50, 160],
+                  ["saturate", "Saturação", 0, 200],
+                  ["sepia", "Sépia", 0, 100],
+                  ["grayscale", "Preto e branco", 0, 100],
+                  ["hue-rotate", "Tonalidade", -180, 180],
+                ] as const
+              ).map(([key, label, min, max]) => (
+                <label key={key} className="block">
+                  <span className="mb-1 flex justify-between text-[11px] font-bold text-ink-2">
+                    {label}
+                    <span className="tnum">
+                      {getFilterVal(selected.filter, key)}
+                      {key === "hue-rotate" ? "°" : "%"}
+                    </span>
+                  </span>
+                  <input
+                    type="range"
+                    min={min}
+                    max={max}
+                    step={key === "hue-rotate" ? 5 : 5}
+                    value={getFilterVal(selected.filter, key)}
+                    onChange={(e) =>
+                      updateEl(selected.id, {
+                        filter: buildFilter(selected.filter, key, Number(e.target.value)),
+                      })
+                    }
+                    className="w-full accent-[var(--primary)]"
+                  />
+                </label>
+              ))}
+              <button
+                onClick={() => updateEl(selected.id, { filter: "" })}
+                className="text-[11px] font-bold text-primary hover:underline"
+              >
+                Repor ajustes
+              </button>
+            </div>
+          </Field>
+
+          <Field label="Cortar e redimensionar">
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["1:1", 1],
+                    ["4:5", 4 / 5],
+                    ["16:9", 16 / 9],
+                    ["3:2", 3 / 2],
+                  ] as const
+                ).map(([label, ratio]) => (
+                  <button
+                    key={label}
+                    onClick={() => {
+                      beginHistory();
+                      const w = selected.w;
+                      updateEl(selected.id, { w, h: Math.round(w / ratio), fit: "cover" });
+                    }}
+                    className="rounded-lg border border-border px-2 py-1 text-[11px] font-bold text-ink-2 transition hover:border-primary hover:text-primary"
+                  >
+                    {label}
+                  </button>
+                ))}
+                <button
+                  onClick={() => {
+                    beginHistory();
+                    updateEl(selected.id, { crop: null });
+                  }}
+                  className="rounded-lg border border-border px-2 py-1 text-[11px] font-bold text-ink-2 transition hover:border-primary hover:text-primary"
+                >
+                  Repor corte
+                </button>
+              </div>
+              <label className="block">
+                <span className="mb-1 flex justify-between text-[11px] font-bold text-ink-2">
+                  Zoom do enquadramento
+                  <span className="tnum">{Math.round((selected.crop?.zoom ?? 1) * 100)}%</span>
+                </span>
+                <input
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={0.05}
+                  value={selected.crop?.zoom ?? 1}
+                  onChange={(e) =>
+                    updateEl(selected.id, {
+                      crop: {
+                        zoom: Number(e.target.value),
+                        fx: selected.crop?.fx ?? 0.5,
+                        fy: selected.crop?.fy ?? 0.5,
+                      },
+                    })
+                  }
+                  className="w-full accent-[var(--primary)]"
+                />
+              </label>
+              <div>
+                <span className="mb-1 block text-[11px] font-bold text-ink-2">Ponto focal</span>
+                <div className="grid w-[104px] grid-cols-3 gap-1">
+                  {(
+                    [
+                      [0, 0],
+                      [0.5, 0],
+                      [1, 0],
+                      [0, 0.5],
+                      [0.5, 0.5],
+                      [1, 0.5],
+                      [0, 1],
+                      [0.5, 1],
+                      [1, 1],
+                    ] as const
+                  ).map(([fx, fy]) => {
+                    const active = (selected.crop?.fx ?? 0.5) === fx && (selected.crop?.fy ?? 0.5) === fy;
+                    return (
+                      <button
+                        key={`${fx}-${fy}`}
+                        onClick={() =>
+                          updateEl(selected.id, {
+                            crop: { zoom: selected.crop?.zoom ?? 1, fx, fy },
+                          })
+                        }
+                        aria-label={`Ponto focal ${fx}-${fy}`}
+                        className={cn(
+                          "h-8 rounded border transition-colors",
+                          active ? "border-primary bg-primary-soft" : "border-border hover:bg-surface-2"
+                        )}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </Field>
+
+          <Field label="Fundo">
+            <button
+              onClick={onRemoveBackground}
+              className="h-9 w-full rounded-lg border border-border text-xs font-bold text-ink-2 transition hover:border-primary hover:text-primary"
+            >
+              Remover fundo (fundos lisos)
+            </button>
+          </Field>
+        </>
+      )}
+
+      <Field label="Opacidade">
+        <input
+          type="range"
+          min={0.1}
+          max={1}
+          step={0.05}
+          value={selected.opacity ?? 1}
+          onChange={(e) => updateEl(selected.id, { opacity: Number(e.target.value) })}
+          className="w-full accent-[var(--primary)]"
+        />
+      </Field>
+      <Field label="Rotação">
+        <input
+          type="range"
+          min={-15}
+          max={15}
+          value={selected.rotation ?? 0}
+          onChange={(e) => updateEl(selected.id, { rotation: Number(e.target.value) })}
+          className="w-full accent-[var(--primary)]"
+        />
+      </Field>
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-ink-2">{k}</span>
+      <span className="font-semibold tnum text-right">{v}</span>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="text-[11px] font-bold uppercase tracking-wider text-ink-2 mb-1.5">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+function ColorRow({ value, colors, onChange }: { value: string; colors: string[] | null; onChange: (c: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {palette(colors).map((c) => (
+        <button
+          key={c}
+          onClick={() => onChange(c)}
+          aria-label={`Cor ${c}`}
+          className={cn(
+            "w-7 h-7 rounded-lg border-2 transition-transform",
+            value.toLowerCase() === c.toLowerCase() ? "border-ink scale-110" : "border-border"
+          )}
+          style={{ background: c }}
+        />
+      ))}
+      <label className="w-7 h-7 rounded-lg border border-border grid place-items-center cursor-pointer text-[10px] font-bold text-ink-2">
+        +
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="sr-only" />
+      </label>
+    </div>
+  );
+}
+
+/* ícones locais */
+function QrIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <path d="M14 14h3v3h-3zM20 14h1M14 20h3M20 17v4" />
+    </svg>
+  );
+}
+
+function AnalyseIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 19V9M10 19V5M16 19v-6M22 19H2" />
+      <circle cx="19" cy="6" r="2.2" />
+    </svg>
+  );
+}
+
+function CursorIcon() {
+  return (
+    <svg
+      width={18}
+      height={18}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5 3l14 8.5-6 1.5-2.5 6L5 3Z" />
+    </svg>
+  );
+}
+function CircleIcon() {
+  return (
+    <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+      <circle cx="12" cy="12" r="8" />
+    </svg>
+  );
+}
+function PaletteIcon() {
+  return (
+    <svg
+      width={18}
+      height={18}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.7-1.4.2-3 2-3H18a3 3 0 0 0 3-3c0-5-4-10-9-10Z" />
+      <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="8" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+function HeartIcon() {
+  return (
+    <svg
+      width={22}
+      height={22}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 20s-7.5-4.6-7.5-10A4.5 4.5 0 0 1 12 7.6 4.5 4.5 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" />
+    </svg>
+  );
+}
+function ChatIcon() {
+  return (
+    <svg
+      width={22}
+      height={22}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M21 12a8 8 0 0 1-8 8H4l1.7-3.4A8 8 0 1 1 21 12Z" />
+    </svg>
+  );
+}
+function SendIcon() {
+  return (
+    <svg
+      width={22}
+      height={22}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M21 3 10 14M21 3l-6.5 18-4.5-8L3 8.5 21 3Z" />
+    </svg>
+  );
+}

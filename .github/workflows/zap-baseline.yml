@@ -1,0 +1,29 @@
+name: zap-baseline-staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_url:
+        description: 'URL de staging autorizada (não usar produção)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  passive-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate target format
+        env:
+          TARGET: ${{ inputs.staging_url }}
+        run: |
+          node -e 'const u=new URL(process.env.TARGET); if(!["http:","https:"].includes(u.protocol)) process.exit(1); if(u.hostname==="angosocial.vercel.app") { console.error("Não executar este workflow contra produção."); process.exit(1); }'
+      - name: OWASP ZAP Baseline (passive checks only)
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ inputs.staging_url }}
+          cmd_options: '-a -m 2 -T 5'
+          fail_action: false
+          artifact_name: zap-baseline-report

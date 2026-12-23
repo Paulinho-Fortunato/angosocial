@@ -1,0 +1,228 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f7f8fc;
+  --surface: #ffffff;
+  --surface-2: #f1f3f9;
+  --ink: #172033;
+  --ink-2: #6b7280;
+  --border: #e5e7eb;
+  --rule: #e8ebf4;
+  --primary: #4f46e5;
+  --primary-strong: #4338ca;
+  --primary-soft: #eef0ff;
+  --accent: #ff6b4a;
+  --accent-soft: #fff1ed;
+  --ok: #10b981;
+  --warn: #d97706;
+  --bad: #ef4444;
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgb(23 32 51 / 0.05), 0 8px 24px -12px rgb(23 32 51 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(23 32 51 / 0.06), 0 16px 32px -12px rgb(23 32 51 / 0.18);
+}
+
+.dark {
+  --bg: #12141a;
+  --surface: #1a1d26;
+  --surface-2: #222633;
+  --ink: #f2f4f8;
+  --ink-2: #9aa3b5;
+  --border: #2c3140;
+  --rule: #262b38;
+  --primary: #8b8bf9;
+  --primary-strong: #a5a5ff;
+  --primary-soft: #232544;
+  --accent: #ff8566;
+  --accent-soft: #35231e;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -12px rgb(0 0 0 / 0.5);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 16px 32px -12px rgb(0 0 0 / 0.55);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-border: var(--border);
+  --color-rule: var(--rule);
+  --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-muted-foreground: var(--ink-2);
+  --color-primary-foreground: #ffffff;
+  --color-accent-foreground: #ffffff;
+  --font-sans: var(--font-arquivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* base de inputs — usada nos formulários da app */
+.input {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 0 14px;
+  font-size: 14px;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.15s;
+}
+.input:focus {
+  border-color: var(--primary);
+}
+.input::placeholder {
+  color: var(--ink-2);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--primary);
+  color: #fff;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* superfícies de browser vindas da paleta */
+* {
+  scrollbar-color: var(--border) transparent;
+  caret-color: var(--primary);
+}
+
+/* ——— utilitários do mundo ——— */
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* papel de razão: o artefacto do mundo, onde os dados vivem */
+.ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 31px,
+    var(--rule) 31px 32px
+  );
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+.display {
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* carimbo de borracha — o momento autoral */
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 2.5px solid currentColor;
+  border-radius: 6px;
+  padding: 0.2rem 0.55rem;
+  font-weight: 800;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(-3.5deg);
+  opacity: 0.92;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  user-select: none;
+}
+
+@keyframes stamp-settle {
+  0% {
+    transform: rotate(-16deg) scale(1.9);
+    opacity: 0;
+  }
+  55% {
+    transform: rotate(-2deg) scale(0.95);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-3.5deg) scale(1);
+    opacity: 0.92;
+  }
+}
+
+.stamp-settle {
+  animation: stamp-settle 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise {
+  animation: rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.canvas-cq {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Mantém a prancheta inteira visível em ecrãs estreitos; zoom continua limitado ao viewport. */
+@media (max-width: 1023px) {
+  .editor-canvas {
+    width: min(var(--editor-canvas-width), calc(100vw - 24px)) !important;
+    flex-shrink: 0;
+  }
+}
+
+/* touch: sem hover — as afetações escondidas atrás de group-hover ficam sempre visíveis */
+@media (hover: none) {
+  .group[class*="group-hover:opacity-100"] {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .stamp-settle,
+  .rise {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
