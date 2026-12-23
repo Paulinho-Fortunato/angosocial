@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { CanvasRenderer } from "@/components/CanvasRenderer";
@@ -195,6 +195,33 @@ function loadFontLinks() {
   document.head.appendChild(link);
 }
 
+/** Preferência do utilizador: guardar automaticamente enquanto edita.
+ * Fica neste dispositivo (localStorage), não na conta — não exige
+ * nenhuma alteração à base de dados. */
+const AUTOSAVE_STORAGE_KEY = "angosocial:editor-autosave";
+const AUTOSAVE_CHANGED_EVENT = "angosocial-editor-autosave-changed";
+
+function subscribeAutosave(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(AUTOSAVE_CHANGED_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(AUTOSAVE_CHANGED_EVENT, onChange);
+  };
+}
+
+function getAutosaveSnapshot() {
+  try {
+    return window.localStorage.getItem(AUTOSAVE_STORAGE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function getServerAutosaveSnapshot() {
+  return true;
+}
+
 export function Editor({ post }: { post: Post }) {
   const router = useRouter();
   const toast = useToast();
@@ -230,6 +257,10 @@ export function Editor({ post }: { post: Post }) {
   const [tab, setTab] = useState<"props" | "layers" | "caption">("props");
   const [panelOpen, setPanelOpen] = useState(false); // painel recolhido por omissão em mobile
   const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty" | "error">("saved");
+  const storedAutosave = useSyncExternalStore(subscribeAutosave, getAutosaveSnapshot, getServerAutosaveSnapshot);
+  const [autosaveOverride, setAutosaveOverride] = useState<boolean | null>(null);
+  const autosave = autosaveOverride ?? storedAutosave;
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [title, setTitle] = useState(post.title);
   const [caption, setCaption] = useState(post.caption ?? "");
   const [hashtags, setHashtags] = useState(post.hashtags ?? "");
@@ -263,6 +294,8 @@ export function Editor({ post }: { post: Post }) {
   const [textOverflow, setTextOverflow] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement>(null);
+  const editMenuRef = useRef<HTMLDetailsElement>(null);
+  const hasUnsavedRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const panelScrollRef = useRef<HTMLDivElement>(null);
   /** Zoom definido manualmente pelo utilizador (-/+): quando true, o
@@ -270,7 +303,6 @@ export function Editor({ post }: { post: Post }) {
   const userZoomedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveSequence = useRef(0);
   const firstRun = useRef(true);
 
@@ -471,40 +503,108 @@ export function Editor({ post }: { post: Post }) {
     [beginHistory, updateEl]
   );
 
-  /* ——— autoguardado ——— */
+  /* ——— guardar: manual ou automático, conforme a escolha do utilizador ——— */
+
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    const sequence = ++saveSequence.current;
+    setSaveState("saving");
+    const { error } = await supabase
+      .from("posts")
+      .update({
+        canvas: { ...allPages[0], version: 1 },
+        pages: allPages.map((p) => ({ ...p, version: 1 })),
+        title,
+        caption,
+        hashtags,
+        alt_text: alt,
+        first_comment: firstComment,
+        link,
+      })
+      .eq("id", post.id)
+      .select("id")
+      .single();
+    // Não deixar uma resposta antiga substituir o estado de um save mais recente.
+    if (sequence !== saveSequence.current) return false;
+    setSaveState(error ? "error" : "saved");
+    return !error;
+  }, [allPages, title, caption, hashtags, alt, firstComment, link, post.id, supabase]);
+
+  // qualquer alteração marca "por guardar" (e invalida saves em curso);
+  // quem guarda a seguir é o temporizador automático ou o botão Guardar
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
       return;
     }
+    saveSequence.current++;
     setSaveState("dirty");
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    const sequence = ++saveSequence.current;
-    saveTimer.current = setTimeout(async () => {
-      setSaveState("saving");
-      const { error } = await supabase
-        .from("posts")
-        .update({
-          canvas: { ...allPages[0], version: 1 },
-          pages: allPages.map((p) => ({ ...p, version: 1 })),
-          title,
-          caption,
-          hashtags,
-          alt_text: alt,
-          first_comment: firstComment,
-          link,
-        })
-        .eq("id", post.id)
-        .select("id")
-        .single();
-      // Não deixar uma resposta antiga substituir o estado de um save mais recente.
-      if (sequence !== saveSequence.current) return;
-      setSaveState(error ? "error" : "saved");
+  }, [allPages, title, caption, hashtags, alt, firstComment, link]);
+
+  // autoguardado apenas quando o utilizador o tem activado; ao activá-lo
+  // com alterações pendentes, estas são guardadas de imediato (sem esperar
+  // por outra alteração)
+  useEffect(() => {
+    if (!autosave || saveState !== "dirty") return;
+    const t = setTimeout(() => {
+      void saveNow();
     }, 900);
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+    return () => clearTimeout(t);
+  }, [autosave, saveState, saveNow]);
+
+  const hasUnsaved = saveState !== "saved";
+
+  useEffect(() => {
+    hasUnsavedRef.current = hasUnsaved;
+  }, [hasUnsaved]);
+
+  function toggleAutosave(next: boolean) {
+    setAutosaveOverride(next);
+    try {
+      window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, next ? "1" : "0");
+      window.dispatchEvent(new Event(AUTOSAVE_CHANGED_EVENT));
+    } catch {
+      /* só esta sessão fica com a preferência */
+    }
+    editMenuRef.current?.removeAttribute("open");
+    toast.push(
+      next
+        ? "Guardado automático activado"
+        : "Guardado automático desactivado — usas o botão Guardar"
+    );
+  }
+
+  /* sair com alterações por guardar: avisar antes de perder o trabalho */
+  function tryLeave() {
+    if (hasUnsaved) {
+      setLeaveOpen(true);
+      return;
+    }
+    router.push("/conteudos");
+  }
+
+  async function saveAndLeave() {
+    const ok = await saveNow();
+    if (ok) {
+      setLeaveOpen(false);
+      router.push("/conteudos");
+    } else {
+      toast.push("Não foi possível guardar. Continua a editar e tenta outra vez.", "error");
+    }
+  }
+
+  // botão "voltar" do navegador: uma entrada sentinela no histórico;
+  // se houver alterações por guardar, reabre o aviso em vez de sair
+  useEffect(() => {
+    window.history.pushState({ angosocialGuard: true }, "");
+    const onPop = () => {
+      if (hasUnsavedRef.current) {
+        setLeaveOpen(true);
+        window.history.pushState({ angosocialGuard: true }, "");
+      }
     };
-  }, [allPages, title, caption, hashtags, alt, firstComment, link, post.id, supabase]);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   async function changeStatus(next: PostStatus) {
     setStatus(next);
@@ -1093,7 +1193,7 @@ export function Editor({ post }: { post: Post }) {
       {/* barra superior */}
       <header className="shrink-0 border-b border-border bg-surface px-3 lg:px-4 h-14 flex items-center gap-2 lg:gap-3">
         <button
-          onClick={() => router.push("/conteudos")}
+          onClick={tryLeave}
           className="w-9 h-9 shrink-0 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
           aria-label="Voltar aos conteúdos"
         >
@@ -1122,13 +1222,26 @@ export function Editor({ post }: { post: Post }) {
                 : "Alterações por guardar"}
         </span>
 
+        {/* guardar manual: aparece quando o automático está desligado
+            (ou depois de um erro, para tentar de novo) */}
+        {hasUnsaved && (!autosave || saveState === "error") && (
+          <Button
+            size="sm"
+            onClick={() => void saveNow()}
+            disabled={saveState === "saving"}
+            className="shrink-0"
+          >
+            {saveState === "saving" ? "A guardar…" : saveState === "error" ? "Tentar guardar" : "Guardar"}
+          </Button>
+        )}
+
         <div className="flex-1" />
 
-        <details className="relative shrink-0">
+        <details ref={editMenuRef} className="relative shrink-0">
           <summary className="list-none cursor-pointer h-9 px-3 rounded-lg border border-border hover:bg-surface-2 text-xs font-bold flex items-center gap-2 whitespace-nowrap select-none">
             Editar <IconChevronDown width={13} height={13} />
           </summary>
-          <div className="absolute right-0 mt-2 w-48 card p-2 shadow-[var(--shadow-card)] z-50">
+          <div className="absolute right-0 mt-2 w-56 card p-2 shadow-[var(--shadow-card)] z-50">
             <div className="px-2 pb-1 text-[10px] uppercase tracking-wide text-ink-2 font-bold">Histórico</div>
             <button onClick={undo} disabled={!past.length} className="w-full text-left px-2 py-2 rounded-lg text-sm hover:bg-surface-2 disabled:opacity-40 flex items-center gap-2" title="Ctrl+Z">
               <IconUndo width={15} height={15} /> Desfazer
@@ -1140,6 +1253,24 @@ export function Editor({ post }: { post: Post }) {
             <button onClick={() => setGuides((g) => !g)} className="w-full text-left px-2 py-2 rounded-lg text-sm hover:bg-surface-2 flex items-center gap-2" aria-pressed={guides}>
               <IconEye width={15} height={15} /> Guias {guides ? "activadas" : "desactivadas"}
             </button>
+            <div className="border-t border-border my-1" />
+            <div className="px-2 pb-1 text-[10px] uppercase tracking-wide text-ink-2 font-bold">Guardar</div>
+            <button
+              onClick={() => toggleAutosave(!autosave)}
+              role="switch"
+              aria-checked={autosave}
+              className="w-full text-left px-2 py-2 rounded-lg text-sm hover:bg-surface-2 flex items-center gap-2"
+            >
+              <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${autosave ? "bg-primary" : "bg-border"}`} aria-hidden="true">
+                <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${autosave ? "left-[18px]" : "left-0.5"}`} />
+              </span>
+              Guardado automático {autosave ? "activado" : "desactivado"}
+            </button>
+            <p className="px-2 pb-1 text-[11px] leading-snug text-ink-2">
+              {autosave
+                ? "As alterações são guardadas sozinhas enquanto editas."
+                : "Só guarda quando tocares em Guardar. Se tentares sair com alterações por guardar, avisamos-te antes."}
+            </p>
           </div>
         </details>
 
@@ -1775,6 +1906,45 @@ export function Editor({ post }: { post: Post }) {
           </div>
         </aside>
       </div>
+
+      {/* sair com alterações por guardar — avisar antes de perder o trabalho */}
+      {leaveOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4" onClick={() => setLeaveOpen(false)}>
+          <div
+            className="card w-full max-w-sm space-y-4 p-5"
+            onClick={(e) => e.stopPropagation()}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Alterações por guardar"
+          >
+            <h3 className="text-base font-extrabold">Alterações por guardar</h3>
+            <p className="text-sm leading-relaxed text-ink-2">
+              {saveState === "saving"
+                ? "O guardado está em curso. Se saíres agora, pode não terminar."
+                : saveState === "error"
+                  ? "O último guardado falhou (verifica a ligação). Se saíres agora, perdes as alterações desde o último guardado com sucesso."
+                  : "Tens alterações que ainda não foram guardadas. Se saíres agora, perdes essas alterações."}
+            </p>
+            <div className="flex flex-col gap-2">
+              {saveState !== "saving" && (
+                <Button onClick={() => void saveAndLeave()}>Guardar e sair</Button>
+              )}
+              <Button variant="secondary" onClick={() => setLeaveOpen(false)}>
+                Continuar a editar
+              </Button>
+              <button
+                onClick={() => {
+                  setLeaveOpen(false);
+                  router.push("/conteudos");
+                }}
+                className="rounded-lg px-3 py-2 text-sm font-bold text-bad hover:bg-bad/10"
+              >
+                Sair sem guardar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* pré-visualização */}
       {qrOpen && (

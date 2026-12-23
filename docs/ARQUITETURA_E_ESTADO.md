@@ -236,3 +236,24 @@ Reportados a partir de capturas reais (landing + editor em telefone, tablet e de
   `overflow-x: clip` no `html` (não quebra `sticky`), `overflow-x-clip`
   na raiz do editor e `overscroll-contain` na área do canvas: a
   estrutura fica fixa e só o canvas rola por dentro.
+
+### Guardado automático à escolha do utilizador + aviso ao sair (pedido do utilizador)
+
+O autoguardado era obrigatório e contínuo. Agora:
+
+- **Interruptor "Guardado automático"** no menu Editar (Histórico →
+  Guardar), persistido em `localStorage` deste dispositivo
+  (sem migração nem alteração à BD). Por omissão continua activado,
+  como antes. Leitura via `useSyncExternalStore` (sem mismatch de
+  hidratação nem setState-em-efeito).
+- **Modo manual**: alterações ficam "por guardar" e aparece o botão
+  **Guardar** no cabeçalho (também aparece para repetir após erro).
+  Activar o automático com alterações pendentes guarda-as já.
+- **Aviso ao sair com alterações por guardar** (`saveState !== saved`):
+  botão voltar (✕) do editor, botão "voltar" do navegador (entrada
+  sentinela no histórico + modal) e fecho/recarga da aba
+  (`beforeunload`, já existia). O modal oferece **Guardar e sair**,
+  **Continuar a editar** e **Sair sem guardar**.
+- Lógica de gravação extraída para `saveNow()` (sequência anti-
+  respostas-atrasadas preservada; alterações durante um save
+  invalidam a resposta antiga).
