@@ -357,3 +357,37 @@ O autoguardado era obrigatório e contínuo. Agora:
   correrem em paralelo sobre o mesmo ficheiro (import, `fill` do
   `addGraphic` e o reset da pesquisa). Desde então: uma edição por
   mensagem a cada ficheiro, com confirmação por grep quando crítico.
+
+### Ronda 9 — fotos gratuitas no editor (Pexels) (PR #11, branch `arena/c3ecac8e-angosocial` a partir de `ffe82c0`)
+
+- Nova secção **"Fotos grátis (Pexels)"** no `ImageTool` do editor:
+  pesquisa (texto/Enter + atalhos Negócios/Praia/Comida/Natureza/Moda/
+  Café/Tecnologia/Fitness, rótulos PT com consulta EN), grelha de
+  miniaturas com crédito do fotógrafo, paginação "Carregar mais",
+  estados: a carregar (esqueletos), vazio, erro com nova tentativa e
+  **não configurado** (503) com instruções de activação.
+- Rota servidor `GET /api/stock?q=&page=` — chave **só no servidor**
+  (`PEXELS_API_KEY`, nunca `NEXT_PUBLIC_`); sem chave responde 503
+  `not-configured` sem inventar resultados. Normaliza para
+  `{photos:[{id,thumb,full,photographer,alt}], page, totalResults}`;
+  erros a montante → 502.
+- Inserção: clique carrega a foto (`crossOrigin="anonymous"` —
+  a CDN da Pexels serve `Access-Control-Allow-Origin: *`, tal como
+  `export-image`/`bg-remove` já assumem) e chama o `onInsertImage`
+  existente com o tamanho natural; o elemento guarda o URL estável
+  da CDN (sem inchar o documento JSON com data URLs).
+- **Activação (acção do utilizador, gratuita)**: registar chave em
+  pexels.com/api e adicionar `PEXELS_API_KEY` nas variáveis da Vercel
+  (e `.env.local` em testes locais), depois redeploy. Nome registado
+  em `.env.example` (sem valores).
+- Verificação: typecheck limpo, lint 0 erros, build com rota
+  `/api/stock` compilada. A pesquisa ao vivo só pode ser validada
+  com a chave presente (ambiente e CI não a têm) — estados sem
+  chave verificáveis na preview. Sem alterações à BD.
+- Fora desta ronda (pedidos registados, por ordem): edição do logo
+  oficial do site (aguarda activos/direcção do utilizador), modelos
+  por época/promoção com filtros na galeria inicial, e o fluxo de
+  convites de equipa — este último **não** toca produção sem
+  verificação prévia em staging (link privado sem email automático,
+  papéis por projecto, 409 para emails já registados; nunca testar
+  com destinatários reais a partir daqui).
