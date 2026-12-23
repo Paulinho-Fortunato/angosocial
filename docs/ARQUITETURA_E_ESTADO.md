@@ -305,3 +305,25 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Verificação: folha com os 52 elementos renderizada (resvg) e
   inspeccionada visualmente — todos reconhecíveis, furos correctos.
   Typecheck limpo, lint 0 erros, build 38 rotas. Sem alterações à BD.
+
+### Ronda 7 — cor da marca ao inserir, sociais primeiro, mais redes e variantes (PR #9, branch `arena/3aa1e454-angosocial` a partir de `bb706a7`)
+
+- **Corrigida a cor ao inserir**: o `addGraphic` usava `#FF6B4A` fixo
+  (a edição para `g.defaultFill ?? "#FF6B4A"` da ronda 6 perdeu-se numa
+  colisão de edições paralelas ao mesmo ficheiro) — os ícones sociais
+  entravam laranja apesar de a grelha os mostrar na cor da marca.
+  Agora inserem sempre na cor da marca (`defaultFill`), editável nas
+  Propriedades. Lição: nunca duas edições ao mesmo ficheiro em paralelo.
+- **Secção "Redes sociais" primeiro** no modal (a pesquisa filtra as
+  duas secções, sociais sempre em cima).
+- **+19 redes** do simple-icons (CC0): Meta, Reddit, Mastodon, Tumblr,
+  Medium, Quora, Viber, WeChat, LINE, KakaoTalk, SoundCloud, Deezer,
+  Apple Music, Patreon, Flickr, Dribbble, Behance, GitHub e Steam.
+  (O pássaro do Twitter já não existe no simple-icons v16.)
+- **Variantes desenhadas à mão** para redes principais:
+  `instagramcheio` (quadrado sólido com a câmara vazada — anel por
+  rectângulos arredondados inversos) e `youtubeplay` (anel + triângulo),
+  inseridas junto à versão principal.
+- Biblioteca: **73 elementos** (36 decorações + 37 sociais).
+  Verificação: folha dos 21 novos renderizada e inspeccionada.
+  Typecheck limpo, lint 0 erros, build 38 rotas. Sem alterações à BD.

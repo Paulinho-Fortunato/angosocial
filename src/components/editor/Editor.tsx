@@ -739,7 +739,7 @@ export function Editor({ post }: { post: Post }) {
       y: Math.round((post.height - size) / 2),
       w: size,
       h: size,
-      fill: "#FF6B4A",
+      fill: g.defaultFill ?? "#FF6B4A",
     };
     setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
     setSel(id);
@@ -2003,11 +2003,11 @@ export function Editor({ post }: { post: Post }) {
                 </div>
               ) : (
                 <>
-                  {visibleDecor.length > 0 && (
+                  {visibleSocial.length > 0 && (
                     <div>
-                      <h4 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Decorações</h4>
+                      <h4 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Redes sociais</h4>
                       <div className="grid grid-cols-4 gap-2">
-                        {visibleDecor.map((g) => (
+                        {visibleSocial.map((g) => (
                           <button
                             key={g.id}
                             onClick={() => addGraphic(g.id)}
@@ -2025,11 +2025,11 @@ export function Editor({ post }: { post: Post }) {
                       </div>
                     </div>
                   )}
-                  {visibleSocial.length > 0 && (
+                  {visibleDecor.length > 0 && (
                     <div>
-                      <h4 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Redes sociais</h4>
+                      <h4 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Decorações</h4>
                       <div className="grid grid-cols-4 gap-2">
-                        {visibleSocial.map((g) => (
+                        {visibleDecor.map((g) => (
                           <button
                             key={g.id}
                             onClick={() => addGraphic(g.id)}
