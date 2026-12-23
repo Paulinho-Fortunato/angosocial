@@ -1,6 +1,6 @@
 import type { CanvasDoc } from "./types";
 import { VERIFIED_SEAL_PATH } from "./types";
-import { getGraphic } from "./graphics";
+import { getGraphic, gradientEndpoints } from "./graphics";
 
 /**
  * Desenha um documento de canvas numa canvas real a tamanho cheio
@@ -117,7 +117,16 @@ export async function renderToBlob(
         ctx.save();
         ctx.translate(el.x + (el.w - 24 * s) / 2, el.y + (el.h - 24 * s) / 2);
         ctx.scale(s, s);
-        ctx.fillStyle = el.fill ?? "#FF6B4A";
+        const grad = el.gradient ? g.gradient : undefined;
+        if (grad) {
+          // coordenadas no espaço 24×24 (o CTM já está escalado): igual ao SVG
+          const [x1, y1, x2, y2] = gradientEndpoints(grad.angle);
+          const lg = ctx.createLinearGradient(x1 * 24, y1 * 24, x2 * 24, y2 * 24);
+          for (const [offset, color] of grad.stops) lg.addColorStop(offset, color);
+          ctx.fillStyle = lg;
+        } else {
+          ctx.fillStyle = el.fill ?? "#FF6B4A";
+        }
         for (const d of g.paths) ctx.fill(new Path2D(d));
         ctx.restore();
       }
