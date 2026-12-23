@@ -1089,12 +1089,12 @@ export function Editor({ post }: { post: Post }) {
   }
 
   return (
-    <div className="-mx-4 lg:-mx-8 -my-6 lg:-my-8 flex flex-col h-[100dvh]">
+    <div className="-mx-4 lg:-mx-8 -my-6 lg:-my-8 flex flex-col h-[100dvh] overflow-x-clip">
       {/* barra superior */}
       <header className="shrink-0 border-b border-border bg-surface px-3 lg:px-4 h-14 flex items-center gap-2 lg:gap-3">
         <button
           onClick={() => router.push("/conteudos")}
-          className="w-9 h-9 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
+          className="w-9 h-9 shrink-0 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
           aria-label="Voltar aos conteúdos"
         >
           <IconX width={16} height={16} />
@@ -1124,8 +1124,8 @@ export function Editor({ post }: { post: Post }) {
 
         <div className="flex-1" />
 
-        <details className="relative">
-          <summary className="list-none cursor-pointer h-9 px-3 rounded-lg border border-border hover:bg-surface-2 text-xs font-bold flex items-center gap-2 select-none">
+        <details className="relative shrink-0">
+          <summary className="list-none cursor-pointer h-9 px-3 rounded-lg border border-border hover:bg-surface-2 text-xs font-bold flex items-center gap-2 whitespace-nowrap select-none">
             Editar <IconChevronDown width={13} height={13} />
           </summary>
           <div className="absolute right-0 mt-2 w-48 card p-2 shadow-[var(--shadow-card)] z-50">
@@ -1143,13 +1143,22 @@ export function Editor({ post }: { post: Post }) {
           </div>
         </details>
 
-        <Stamp status={status} key={status} className="stamp-settle hidden lg:inline-flex" />
+        {/* embrulhados em <span> responsivo: o cn() da app não faz
+            merge de classes, logo `hidden` no próprio Stamp/Button
+            perdia contra o `inline-flex` interno e ambos apareciam
+            no telemóvel, estourando o cabeçalho. O span não tem
+            display base concorrente, por isso esconde mesmo. */}
+        <span className="hidden shrink-0 lg:inline-flex">
+          <Stamp status={status} key={status} className="stamp-settle" />
+        </span>
 
-        <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }} className="hidden md:inline-flex">
-          Pré-visualizar
-        </Button>
+        <span className="hidden shrink-0 md:inline-flex">
+          <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }}>
+            Pré-visualizar
+          </Button>
+        </span>
 
-        <div className="relative">
+        <div className="relative shrink-0">
           <Button size="sm" onClick={() => setExportOpen((v) => !v)}>
             <IconDownload width={15} height={15} /> <span className="hidden sm:inline">Exportar</span>
             <IconChevronDown width={13} height={13} />
@@ -1387,7 +1396,7 @@ export function Editor({ post }: { post: Post }) {
 
           <div
             ref={scrollRef}
-            className="min-h-0 flex-1 overflow-auto bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex"
+            className="min-h-0 flex-1 overflow-auto overscroll-contain bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex"
             onPointerDown={() => {
               setSel(null);
               setOpenMenu(null);

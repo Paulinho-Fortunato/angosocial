@@ -89,6 +89,10 @@
 
 html {
   scroll-behavior: smooth;
+  /* a página nunca desliza na horizontal (ex.: editor em ecrãs
+     pequenos); o scroll horizontal, quando necessário, é interno
+     a contentores com overflow-x-auto. `clip` não quebra sticky. */
+  overflow-x: clip;
 }
 
 body {
