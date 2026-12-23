@@ -269,22 +269,15 @@ function TemplatesGrid() {
               <p className="text-xs text-ink-2 mt-0.5">
                 {t.category} · {t.width}×{t.height}
               </p>
-              <div className="mt-3 pt-3 border-t border-border flex items-center gap-2">
+              <div className="mt-3 pt-3 border-t border-border">
                 <Button
                   size="sm"
-                  className="flex-1"
+                  className="w-full"
                   disabled={pending}
                   onClick={() => createFromTemplate(t)}
                 >
                   Usar template
                 </Button>
-                <button
-                  onClick={() => toggleFav(t)}
-                  aria-label="Favorito"
-                  className="w-8 h-8 rounded-lg border border-border grid place-items-center text-ink-2 hover:text-accent"
-                >
-                  <IconStar width={14} height={14} fill={favs.has(t.id) ? "currentColor" : "none"} />
-                </button>
               </div>
             </div>
           </div>

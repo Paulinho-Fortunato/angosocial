@@ -136,6 +136,18 @@ export function AppShell({
     router.refresh();
   }
 
+  // Editor em viewport completo: sem barra lateral, topo global nem
+  // navegação inferior (o editor tem a própria barra superior com voltar).
+  // Mantém-se o mesmo padding do <main> normal porque o editor compensa-o
+  // com margens negativas (-mx/-my) até às bordas da janela.
+  if (pathname.startsWith("/editor/")) {
+    return (
+      <div className="min-h-dvh bg-bg">
+        <main className="px-4 lg:px-8 py-6 lg:py-8">{children}</main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-bg">
       {/* ——— barra lateral (desktop) ——— */}

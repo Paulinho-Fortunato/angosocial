@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Chávena de café">
+  <!-- vapor -->
+  <path d="M92 66c-8-12 8-18 0-30" fill="none" stroke="#FFD8CF" stroke-width="9" stroke-linecap="round"/>
+  <path d="M126 66c-8-12 8-18 0-30" fill="none" stroke="#FFD8CF" stroke-width="9" stroke-linecap="round"/>
+  <!-- pegas laterais decorativas -->
+  <circle cx="52" cy="176" r="10" fill="#FF6B4A"/>
+  <circle cx="188" cy="176" r="10" fill="#FF6B4A"/>
+  <!-- chávena -->
+  <path d="M52 96h136l-10 74c-2 14-14 24-28 24H90c-14 0-26-10-28-24L52 96Z" fill="#FFF7EA"/>
+  <!-- café -->
+  <path d="M60 108h120l-6 54c-1 9-9 16-18 16H84c-9 0-17-7-18-16l-6-54Z" fill="#7C4A2D"/>
+  <ellipse cx="120" cy="108" rx="60" ry="9" fill="#9A663E"/>
+  <!-- coração de espuma -->
+  <path d="M120 132s-14-9-14-18c0-5 4-8 8-8 3 0 5 1 6 3 1-2 3-3 6-3 4 0 8 3 8 8 0 9-14 18-14 18Z" fill="#FFD8CF"/>
+  <!-- pires -->
+  <path d="M42 202h156c6 0 10 4 10 9 0 6-5 11-12 11H44c-7 0-12-5-12-11 0-5 4-9 10-9Z" fill="#FF6B4A"/>
+</svg>

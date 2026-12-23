@@ -1,4 +1,5 @@
 import type { CanvasDoc, CanvasElement } from "@/lib/types";
+import { IconVerified } from "@/components/icons";
 
 /**
  * Renderiza um documento de canvas (JSON) em qualquer tamanho,
@@ -83,6 +84,18 @@ function Shape({
         }}
       >
         {el.text}
+        {el.verified && el.text ? (
+          <IconVerified
+            style={{
+              display: "inline-block",
+              width: "0.95em",
+              height: "0.95em",
+              marginLeft: "0.18em",
+              verticalAlign: "-0.14em",
+              flexShrink: 0,
+            }}
+          />
+        ) : null}
       </div>
     );
   }
