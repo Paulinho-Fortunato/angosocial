@@ -17,7 +17,8 @@ export default function PlanosPage() {
     <div className="mx-auto max-w-5xl px-5 py-16">
       <nav className="mb-10 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5 font-extrabold">
-          <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-sm font-black text-white">A</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="" className="w-8 h-8" />
           AngoSocial
         </Link>
         <div className="flex items-center gap-4 text-sm font-bold text-muted-foreground">

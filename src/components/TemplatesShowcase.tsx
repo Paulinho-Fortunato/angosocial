@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { CanvasRenderer } from "@/components/CanvasRenderer";
 import { Reveal } from "@/components/Reveal";
 import { Button } from "@/components/ui";
+import { IconArrowRight } from "@/components/icons";
 import type { Template } from "@/lib/types";
 
 const SHOWCASE_LIMIT = 8;
@@ -25,6 +26,7 @@ export function TemplatesShowcase() {
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const railRef = useRef<HTMLDivElement>(null);
   const loadError = fetchError || MISSING_CONFIG;
 
   useEffect(() => {
@@ -110,11 +112,30 @@ export function TemplatesShowcase() {
   }
 
   return (
-    <div className="mt-10 -mx-5 px-5 overflow-x-auto pb-4">
+    <div className="relative">
+      <div className="absolute -top-2 right-5 z-10 hidden md:flex gap-2">
+        <button
+          type="button"
+          aria-label="Anterior"
+          onClick={() => railRef.current?.scrollBy({ left: -480, behavior: "smooth" })}
+          className="h-9 w-9 rounded-full border border-border bg-surface grid place-items-center text-ink-2 shadow-[var(--shadow-card)] transition-colors hover:border-primary hover:text-primary"
+        >
+          <IconArrowRight width={16} height={16} className="-scale-x-100" />
+        </button>
+        <button
+          type="button"
+          aria-label="Seguintes"
+          onClick={() => railRef.current?.scrollBy({ left: 480, behavior: "smooth" })}
+          className="h-9 w-9 rounded-full border border-border bg-surface grid place-items-center text-ink-2 shadow-[var(--shadow-card)] transition-colors hover:border-primary hover:text-primary"
+        >
+          <IconArrowRight width={16} height={16} />
+        </button>
+      </div>
+      <div ref={railRef} className="mt-10 -mx-5 px-5 overflow-x-auto pb-4">
       <div className="flex gap-4 w-max">
         {templates.map((t, i) => (
           <Reveal key={t.id} delay={i * 70}>
-            <Link href="/templates" className="group block w-[190px] sm:w-[220px]">
+            <Link href={`/templates?template=${encodeURIComponent(t.id)}&categoria=${encodeURIComponent(t.category)}`} className="group block w-[190px] sm:w-[220px]">
               <div className="rounded-[14px] overflow-hidden border border-border bg-surface shadow-[var(--shadow-card)] transition-transform duration-200 group-hover:-translate-y-1">
                 <CanvasRenderer doc={t.data} width={t.width} height={t.height} />
                 <div className="px-3.5 py-3 flex items-center justify-between gap-2">
@@ -127,7 +148,7 @@ export function TemplatesShowcase() {
                       Premium
                     </span>
                   ) : (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-border text-ink-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-ok/15 text-ok border border-ok/40">
                       Grátis
                     </span>
                   )}
@@ -136,6 +157,8 @@ export function TemplatesShowcase() {
             </Link>
           </Reveal>
         ))}
+      </div>
+      <p className="md:hidden mt-1 text-[11px] text-ink-2">Desliza para veres mais templates →</p>
       </div>
     </div>
   );

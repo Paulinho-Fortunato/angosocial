@@ -1,6 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo, useState } from "react";
+
+function norm(s: string) {
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/stories/g, "story");
+}
 
 type Article = { id: string; q: string; a: string };
 
@@ -251,11 +256,27 @@ const POPULAR: { label: string; id: string }[] = [
 ];
 
 export default function AjudaPage() {
+  const [query, setQuery] = useState("");
+  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  const filteredCats = useMemo(() => {
+    if (!tokens.length) return CATEGORIES;
+    return CATEGORIES.map((c) => ({
+      ...c,
+      articles: c.articles.filter((a) => {
+        const hay = norm(`${a.q} ${a.a}`);
+        return tokens.some((t) => hay.includes(t) || hay.includes(t.replace(/s$/, "")));
+      }),
+    })).filter((c) => c.articles.length > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+  const hits = filteredCats.reduce((n, c) => n + c.articles.length, 0);
+
   return (
     <div className="mx-auto max-w-4xl px-5 py-16">
       <nav className="mb-10 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5 font-extrabold">
-          <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-sm font-black text-white">A</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="" className="w-8 h-8" />
           AngoSocial
         </Link>
         <Link href="/login" className="text-sm font-bold text-muted-foreground hover:text-foreground">
@@ -271,25 +292,50 @@ export default function AjudaPage() {
         <div className="mx-auto mt-6 flex max-w-md items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]">
           <span aria-hidden className="text-muted-foreground">⌕</span>
           <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder="Procura por palavras-chave (ex.: exportar, agendar)…"
             aria-label="Pesquisar na ajuda"
             className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              const term = (e.target as HTMLInputElement).value.trim().toLowerCase();
-              if (!term) return;
-              const all = CATEGORIES.flatMap((c) => c.articles);
-              const hit = all.find((a) => a.q.toLowerCase().includes(term) || a.a.toLowerCase().includes(term));
-              if (hit) {
-                document.getElementById(hit.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
-              }
-            }}
           />
+          {query && (
+            <button
+              type="button"
+              aria-label="Limpar pesquisa"
+              onClick={() => setQuery("")}
+              className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] font-bold text-muted-foreground transition hover:border-primary hover:text-foreground"
+            >
+              Limpar
+            </button>
+          )}
         </div>
       </header>
 
+      {query && (
+        <p className="mb-6 text-center text-sm font-semibold text-muted-foreground" role="status">
+          {hits === 0
+            ? <>Nada encontrado para “{query}”.</>
+            : <>{hits} {hits === 1 ? "artigo encontrado" : "artigos encontrados"} para “{query}”</>}
+        </p>
+      )}
+
+      {query && filteredCats.length === 0 && (
+        <div className="card p-6 text-center">
+          <p className="text-sm text-muted-foreground">
+            Nenhum artigo corresponde a “{query}”. Tenta outra palavra (ex.: “exportar”, “formatos”, “conta”).
+          </p>
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="mt-4 rounded-xl border border-border bg-card px-4 py-2 text-sm font-bold transition hover:border-primary"
+          >
+            Limpar pesquisa
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
-        {CATEGORIES.map((c) => (
+        {filteredCats.map((c) => (
           <section key={c.title} className="card p-5">
             <h2 className="mb-3 flex items-center gap-2.5 text-base font-extrabold">
               <span className="tnum grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-sm font-black text-primary">
@@ -300,7 +346,7 @@ export default function AjudaPage() {
             <ul className="space-y-2">
               {c.articles.map((a) => (
                 <li key={a.id}>
-                  <details id={a.id} className="group rounded-lg border border-border/70 px-3 py-2.5 open:border-primary/40">
+                  <details id={a.id} key={`${a.id}-${query ? "f" : "s"}`} open={tokens.length > 0} className="group rounded-lg border border-border/70 px-3 py-2.5 open:border-primary/40">
                     <summary className="group-open:text-primary cursor-pointer list-none text-sm font-semibold text-muted-foreground transition hover:text-foreground">
                       <span aria-hidden className="mr-2 inline-block text-primary transition-transform group-open:rotate-90">▸</span>
                       {a.q}
@@ -314,6 +360,7 @@ export default function AjudaPage() {
         ))}
       </div>
 
+      {!query && (
       <section className="mt-10">
         <h2 className="mb-4 text-lg font-extrabold">Mais procurados</h2>
         <div className="flex flex-wrap gap-2">
@@ -328,6 +375,7 @@ export default function AjudaPage() {
           ))}
         </div>
       </section>
+      )}
 
       <section className="card mt-10 p-6">
         <h2 className="text-lg font-extrabold">Não encontraste a resposta?</h2>

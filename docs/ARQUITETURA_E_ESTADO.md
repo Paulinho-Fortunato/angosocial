@@ -450,3 +450,39 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Zero código tocado (mesmos caminhos; `alt=""` e wordmark HTML
   inalterados). Reversão: `git revert <commit>` repõe o símbolo "A"
   do PR #11. Publicação só após confirmação explícita do utilizador.
+
+### Glow-up homepage + relatório das 15 personas (visual + fricções)
+
+- Com base no relatório exploratório (15 personas sintéticas) e nos
+  ecrãs assinalados pelo utilizador, âmbito aprovado: glow-up visual
+  + correcções de fricção, **começando pela homepage** (sidebar/
+  topbar da app ficam para a ronda seguinte; preview ampliada dos
+  templates não foi incluída).
+- Homepage: header com blur/backdrop mais definido; hero com brilho
+  suave atrás da preview e chip "Template editável"; microcópia
+  honesta nos CTAs ("sem cartão · conta em ~1 min para editares" no
+  hero/final, "abre o editor depois da conta gratuita" no editor,
+  "o calendário não publica automaticamente" no planeamento).
+  Galeria (TemplatesShowcase): setas de scroll no desktop, hint de
+  swipe no mobile, cartões ligam a `/templates?template=<id>` e
+  badge "Grátis" em verde consistente.
+- Templates: pesquisa por **tokens normalizados** (sem acentos,
+  story/stories uniformizado) sobre nome+categoria+tags+**texto dos
+  designs** (extraído dos elementos de texto do canvas) com ranking
+  por correspondência — "promoção roupa" e "sumo" já encontram
+  resultados; estado vazio com sugestões de categoria. Badge
+  "Grátis" nos cartões não-premium. Anónimo: botão diz "Criar conta
+  grátis para usar", toast nos favoritos, e o template escolhido é
+  **preservado** (sessionStorage + parâmetro `?template=`) e abre no
+  editor após o registo/sessão. Grelha 1 coluna <420px, hint de
+  swipe nas categorias, placeholder com exemplos.
+- Ajuda: pesquisa **ao vivo** (filtra artigos por tokens, contagem
+  de resultados, estado vazio com limpar, detalhes abertos durante
+  a pesquisa, "Mais procurados" oculto ao pesquisar).
+- Cabeçalhos de Templates/Ajuda/Planos passam a usar o símbolo M
+  (`/logo.svg`) em vez da antiga letra "A" em tile.
+- Validação: typecheck limpo, lint 0 erros/214 warnings (baseline),
+  build local com stub de fonte restaurado (diff zero), teste de
+  réplica da lógica de pesquisa nos casos das personas
+  (promoção roupa/sumo/story/stories/sem acento/sem resultado).
+  Sem alterações a Supabase, dados ou fluxos de convite.

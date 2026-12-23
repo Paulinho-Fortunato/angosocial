@@ -59,7 +59,7 @@ export default function LandingPage() {
   return (
     <div className="min-h-dvh bg-bg text-ink">
       {/* ——— nav ——— */}
-      <header className="sticky top-0 z-50 bg-surface/95 border-b border-border backdrop-blur-[2px]">
+      <header className="sticky top-0 z-50 bg-bg/85 border-b border-border/80 backdrop-blur-md">
         <div className="mx-auto max-w-6xl px-5 h-16 flex items-center justify-between gap-6">
           <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[17px] display shrink-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -102,7 +102,7 @@ export default function LandingPage() {
                   </Button>
                 </div>
                 <p className="mt-6 text-xs text-ink-2">
-                  Explora as ferramentas e cria uma conta para começar
+                  Grátis para começar · Sem cartão · ~1 minuto para editares qualquer template
                 </p>
               </div>
 
@@ -113,8 +113,14 @@ export default function LandingPage() {
                   </span>
                   <Stamp status="rascunho" className="stamp-settle" />
                 </div>
-                <div className="mt-4 mx-auto w-full max-w-[320px] rounded-xl overflow-hidden border border-border shadow-[var(--shadow-card)]">
-                  <CanvasRenderer doc={HERO_POST} width={1080} height={1080} priority />
+                <div className="relative mt-4 mx-auto w-full max-w-[320px]">
+                  <div aria-hidden className="absolute -inset-5 rounded-full bg-primary/20 blur-2xl" />
+                  <span className="absolute -left-3 top-4 z-10 rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-bold shadow-[var(--shadow-card)]">
+                    Template editável
+                  </span>
+                  <div className="relative rounded-xl overflow-hidden border border-border shadow-[var(--shadow-card)]">
+                    <CanvasRenderer doc={HERO_POST} width={1080} height={1080} priority />
+                  </div>
                 </div>
                 <dl className="mt-5 text-sm">
                   {[
@@ -215,6 +221,7 @@ export default function LandingPage() {
           <Button href="/registo" className="mt-7">
             Experimentar o editor
           </Button>
+          <p className="mt-3 text-xs text-ink-2">Abre o editor depois de criares a conta gratuita — sem cartão.</p>
         </Reveal>
 
         <Reveal delay={120}>
@@ -345,6 +352,7 @@ export default function LandingPage() {
             <Button href="/marcas" variant="secondary" className="mt-7">
               Conhecer o Brand Kit
             </Button>
+            <p className="mt-3 text-xs text-ink-2">Dentro da app, depois da conta gratuita (sem cartão).</p>
           </Reveal>
         </div>
       </section>
@@ -367,6 +375,7 @@ export default function LandingPage() {
           <Button href="/calendario" variant="secondary" className="mt-7">
             <IconCalendar width={16} height={16} /> Ver o calendário
           </Button>
+          <p className="mt-3 text-xs text-ink-2">O calendário organiza datas e rascunhos — não publica automaticamente nas redes.</p>
         </Reveal>
         <Reveal delay={100}>
           <div className="card overflow-hidden">
@@ -476,6 +485,7 @@ export default function LandingPage() {
                   Explorar templates
                 </Button>
               </div>
+              <p className="mt-5 text-xs text-white/70">Sem cartão · Pagamentos ainda não estão activos · Editar exige conta gratuita (~1 minuto)</p>
             </div>
           </div>
         </Reveal>
