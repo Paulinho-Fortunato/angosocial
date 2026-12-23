@@ -282,6 +282,20 @@ export const IconChart = (p: P) => (
   </svg>
 );
 
+export const IconDots = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconCircle = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="8" />
+  </svg>
+);
+
 export const IconHeart = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 20s-7.5-4.6-7.5-10A4.5 4.5 0 0 1 12 7.6 4.5 4.5 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" />

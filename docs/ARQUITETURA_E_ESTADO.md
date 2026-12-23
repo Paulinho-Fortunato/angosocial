@@ -193,3 +193,25 @@ Reportados a partir de capturas reais (landing + editor em telefone, tablet e de
   não cabe, sem cortar a borda esquerda). Cabeçalho: estado guardado
   só em `md+`, carimbo só em `lg+`, Pré-visualizar só em `md+`
   (o Exportar já não é espremido em tablet).
+
+### Correcções após teste no telemóvel (capturas do utilizador)
+
+- **Ferramenta Formas "não funcionava"**: o menu Rectângulo/Elipse era
+  inserido no fim da fila horizontal de ferramentas — fora do ecrã,
+  depois de 15 botões. Agora é um popover `fixed` junto ao botão
+  (por baixo da barra em <lg, à direita da rail em lg), com ícones
+  SVG em vez de glifos Unicode.
+- **Toolbar compacta**: visíveis apenas Selecionar, Texto, Imagem,
+  Formas, Logótipo, Código QR e Fundo; as restantes 8 ferramentas
+  vivem no menu **Mais** (•••) com icon + etiqueta — em telemóvel já
+  não é preciso fazer scroll horizontal para chegar ao Fundo.
+- **Painel Propriedades/Camadas/Legenda não rolava**: faltava
+  `min-h-0` no contentor rolável (`flex-1 overflow-y-auto`), pelo que
+  o conteúdo transbordava para fora do ecrã em vez de rolar por
+  dentro. Corrigido (+ `overscroll-contain`, painel até 55dvh em
+  telemóvel, scroll repõe no topo ao mudar de tab; Fundo abre o
+  painel já expandido).
+- **Zoom automático encolhia para 25%**: ajustar pela altura fazia o
+  canvas ficar ilegível sempre que o painel abria. O ajuste por
+  omissão passa a ser só pela **largura** (a altura rola na área do
+  canvas, como no desktop).
