@@ -21,7 +21,7 @@ const FINISHES = [
 ];
 
 interface StockPhoto {
-  id: number;
+  id: string;
   thumb: string;
   full: string;
   photographer: string;
@@ -64,10 +64,11 @@ export function ImageTool({
   const [stockQuery, setStockQuery] = useState("");
   const [stockPhotos, setStockPhotos] = useState<StockPhoto[]>([]);
   const [stockPage, setStockPage] = useState(1);
-  const [stockTotal, setStockTotal] = useState(0);
+  const [stockHasMore, setStockHasMore] = useState(false);
+  const [stockProvider, setStockProvider] = useState<"pexels" | "openverse" | "wikimedia">("openverse");
   const [stockLoading, setStockLoading] = useState(false);
   const [stockState, setStockState] = useState<"idle" | "ready" | "empty" | "error" | "unconfigured">("idle");
-  const [insertingId, setInsertingId] = useState<number | null>(null);
+  const [insertingId, setInsertingId] = useState<string | null>(null);
 
   const hasSelection = Boolean(selectedSrc);
   const usingSelection = source === selectedSrc && hasSelection;
@@ -190,10 +191,16 @@ export function ImageTool({
         return;
       }
       if (!res.ok) throw new Error("bad");
-      const data = (await res.json()) as { photos: StockPhoto[]; page: number; totalResults: number };
+      const data = (await res.json()) as {
+        photos: StockPhoto[];
+        page: number;
+        hasMore: boolean;
+        provider: "pexels" | "openverse" | "wikimedia";
+      };
       setStockPhotos((prev) => (append ? [...prev, ...data.photos] : data.photos));
       setStockPage(data.page);
-      setStockTotal(data.totalResults);
+      setStockHasMore(data.hasMore);
+      setStockProvider(data.provider);
       setStockState(data.photos.length === 0 && !append ? "empty" : "ready");
     } catch {
       setStockState("error");
@@ -274,7 +281,7 @@ export function ImageTool({
           <div className="rounded-[12px] border border-border p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[12px] font-extrabold">
-                Fotos grátis <span className="font-semibold text-ink-2">(Pexels)</span>
+                Fotos grátis
               </p>
               <span className="text-[10px] font-semibold text-ink-2">pesquisar e inserir sem sair da app</span>
             </div>
@@ -365,7 +372,7 @@ export function ImageTool({
                     </button>
                   ))}
                 </div>
-                {stockPhotos.length < stockTotal && (
+                {stockHasMore && (
                   <Button
                     size="sm"
                     variant="secondary"
@@ -377,8 +384,13 @@ export function ImageTool({
                   </Button>
                 )}
                 <p className="mt-2 text-[10px] text-ink-2">
-                  Fotografias: Pexels (uso livre, sem atribuição obrigatória). Clica numa foto para a inserir no
-                  canvas.
+                  Fotografias:{" "}
+                  {stockProvider === "pexels"
+                    ? "Pexels (uso livre)"
+                    : stockProvider === "openverse"
+                      ? "Openverse — licenças abertas (Flickr, Wikimedia…)"
+                      : "Wikimedia Commons — licenças abertas"}
+                  . Clica numa foto para a inserir no canvas.
                 </p>
               </>
             )}

@@ -391,3 +391,15 @@ O autoguardado era obrigatório e contínuo. Agora:
   verificação prévia em staging (link privado sem email automático,
   papéis por projecto, 409 para emails já registados; nunca testar
   com destinatários reais a partir daqui).
+- Correcção pós-preview da ronda 9: a Pexels **pausou a emissão de
+  novas chaves** ("New API key issuance is currently paused", captura
+  do utilizador). A rota `/api/stock` passou a **cadeia de fontes**:
+  Pexels (só se `PEXELS_API_KEY` existir) → **Openverse** (sem chave,
+  licenças abertas; cache 1h porque o limite anónimo de pesquisa é
+  baixo) → **Wikimedia Commons** (sem chave, User-Agent descritivo,
+  cache 1h). Primeira fonte com HTTP OK vence (mesmo com zero
+  resultados); todas a falhar → 502. Resposta ganha `provider` +
+  `hasMore`; o editor credita a fonte real sob a grelha e o título
+  passou a só "Fotos grátis". Resultado: a funcionalidade **funciona
+  já sem qualquer chave**; a Pexels entra sozinha se/quando houver
+  chave. Shape da Openverse verificado contra a API real.
