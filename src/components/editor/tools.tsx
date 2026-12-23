@@ -39,7 +39,7 @@ export function ToolModal({
   wide?: boolean;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-ink/60 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4" onClick={onClose}>
       <div
         className={cn(
           "flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[16px] bg-surface shadow-2xl",

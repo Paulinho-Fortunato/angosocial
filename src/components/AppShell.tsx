@@ -9,6 +9,7 @@ import { useToast } from "./toast";
 import {
   IconBell,
   IconCalendar,
+  IconChart,
   IconChevronDown,
   IconDashboard,
   IconFolder,
@@ -53,7 +54,7 @@ const NAV: NavItem[] = [
   { href: "/marcas", label: "Marcas", icon: IconTag },
   { href: "/ficheiros", label: "Biblioteca", icon: IconImages },
   { href: "/projetos", label: "Projetos", icon: IconFolder },
-  { href: "/analytics", label: "Analytics", icon: IconZap },
+  { href: "/analytics", label: "Analytics", icon: IconChart },
   { href: "/equipa", label: "Equipa", icon: IconUsers },
   { href: "/definicoes", label: "Definições", icon: IconSettings },
 ];
@@ -362,7 +363,7 @@ export function AppShell({
       {/* ——— gaveta mobile ——— */}
       {drawer && (
         <div className="lg:hidden fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setDrawer(false)} />
+          <div className="absolute inset-0 bg-black/40" onClick={() => setDrawer(false)} />
           <div className="absolute inset-y-0 left-0 w-72 bg-surface border-r border-border flex flex-col">
             <div className="flex items-center justify-between px-5 h-16 border-b border-border">
               <span className="flex items-center gap-2.5 font-extrabold">

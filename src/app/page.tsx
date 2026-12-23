@@ -456,7 +456,7 @@ export default function LandingPage() {
       {/* ——— CTA final ——— */}
       <section className="mx-auto max-w-6xl px-5 pb-16 md:pb-24">
         <Reveal>
-          <div className="rounded-[18px] bg-ink text-white overflow-hidden">
+          <div className="rounded-[18px] bg-[#172033] text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 overflow-hidden">
             <div className="ruled px-7 md:px-14 py-14 md:py-20 text-center" style={{ ["--rule" as string]: "rgba(255,255,255,0.07)" }}>
               <span className="stamp text-accent border-accent inline-block mb-6">
                 Pronto a publicar

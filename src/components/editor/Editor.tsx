@@ -24,12 +24,14 @@ import {
   IconChevronDown,
   IconCopy,
   IconDownload,
+  IconDroplet,
   IconEye,
   IconImage,
   IconGrid,
   IconLayers,
   IconList,
   IconMessage,
+  IconPalette,
   IconRedo,
   IconSquare,
   IconSparkle,
@@ -38,6 +40,7 @@ import {
   IconType,
   IconUndo,
   IconVerified,
+  IconWand,
   IconX,
 } from "@/components/icons";
 
@@ -254,6 +257,10 @@ export function Editor({ post }: { post: Post }) {
   const [textOverflow, setTextOverflow] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  /** Zoom definido manualmente pelo utilizador (-/+): quando true, o
+   * ajuste automático ao ecrã não volta a interferir. */
+  const userZoomedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -265,6 +272,52 @@ export function Editor({ post }: { post: Post }) {
 
   // cores da marca activa ficam à frente da paleta em todos os seletores
   const brandPalette = brand ? [brand.primary_color, brand.secondary_color, brand.accent_color] : null;
+
+  /** Zoom que faz o canvas caber na área visível (largura e altura),
+   * sem nunca passar os 100% por omissão. */
+  const fitZoom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const availW = el.clientWidth - padX;
+    const availH = el.clientHeight - padY;
+    if (availW <= 0 || availH <= 0) return;
+    const bw = post.height > post.width ? 360 : 560;
+    const bh = bw * (post.height / post.width);
+    const fit = Math.min(availW / bw, availH / bh, 1);
+    setZoom(Math.max(0.25, Math.round(fit * 100) / 100));
+  }, [post.height, post.width]);
+
+  function zoomBy(delta: number) {
+    userZoomedRef.current = true;
+    setZoom((z) => Math.min(2, Math.max(0.5, +(z + delta).toFixed(2))));
+  }
+
+  function resetZoomFit() {
+    userZoomedRef.current = false;
+    fitZoom();
+  }
+
+  // novo formato/dimensões → volta a valer o ajuste automático
+  useEffect(() => {
+    userZoomedRef.current = false;
+  }, [post.height, post.width]);
+
+  // ajuste inicial e sempre que o espaço do canvas mudar (rotação,
+  // redimensionamento, abrir/fechar o painel em ecrãs pequenos)
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const apply = () => {
+      if (!userZoomedRef.current) fitZoom();
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fitZoom]);
 
   useEffect(() => {
     loadFontLinks();
@@ -465,7 +518,8 @@ export function Editor({ post }: { post: Post }) {
         setSel(copy.id);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
         e.preventDefault();
-        setZoom(1);
+        userZoomedRef.current = false;
+        fitZoom();
       } else if (selected && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
         e.preventDefault();
         beginHistory();
@@ -485,7 +539,7 @@ export function Editor({ post }: { post: Post }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sel, selected, undo, redo, beginHistory, setDoc, updateEl, setZoom, toast]);
+  }, [sel, selected, undo, redo, beginHistory, setDoc, updateEl, fitZoom, toast]);
 
   /* ——— medir overflow do texto selecionado ——— */
   useEffect(() => {
@@ -947,18 +1001,18 @@ export function Editor({ post }: { post: Post }) {
     { key: "select", label: "Selecionar", icon: <CursorIcon />, action: () => setSel(null) },
     { key: "text", label: "Texto", icon: <IconType width={18} height={18} />, action: () => addElement("text") },
     { key: "image", label: "Imagem", icon: <IconImage width={18} height={18} /> },
-    { key: "imagem-tools", label: "Ferramentas de imagem", icon: <IconSparkle width={18} height={18} />, action: () => setImageToolOpen(true) },
+    { key: "imagem-tools", label: "Ferramentas de imagem", icon: <IconWand width={18} height={18} />, action: () => setImageToolOpen(true) },
     { key: "shapes", label: "Formas", icon: <IconSquare width={18} height={18} />, action: () => setShapeMenuOpen((v) => !v) },
     { key: "logo", label: "Logótipo", icon: <IconStar width={18} height={18} />, action: addLogo },
     { key: "qr", label: "Código QR", icon: <QrIcon />, action: () => setQrOpen(true) },
-    { key: "palette", label: "Paletas de cor", icon: <IconSparkle width={18} height={18} />, action: () => setPaletteOpen(true) },
+    { key: "palette", label: "Paletas de cor", icon: <IconPalette width={18} height={18} />, action: () => setPaletteOpen(true) },
     { key: "ai", label: "AngoSocial AI", icon: <IconSparkle width={18} height={18} />, action: () => setAiOpen(true) },
     { key: "analyse", label: "Analisador de conteúdo", icon: <AnalyseIcon />, action: () => setAnalyseOpen(true) },
     { key: "caption", label: "Gerador de legendas", icon: <IconMessage width={18} height={18} />, action: () => setCaptionToolOpen(true) },
     { key: "carousel", label: "Criador de carrosséis", icon: <IconLayers width={18} height={18} />, action: () => setCarouselToolOpen(true) },
     { key: "infographic", label: "Criador de infográficos", icon: <IconList width={18} height={18} />, action: () => setInfoToolOpen(true) },
     { key: "resize", label: "Redimensionamento inteligente", icon: <IconGrid width={18} height={18} />, action: () => setResizeOpen(true) },
-    { key: "bg", label: "Fundo", icon: <PaletteIcon />, action: () => { setSel(null); setTab("props"); } },
+    { key: "bg", label: "Fundo", icon: <IconDroplet width={18} height={18} />, action: () => { setSel(null); setTab("props"); } },
   ];
 
   async function createQr() {
@@ -1015,7 +1069,7 @@ export function Editor({ post }: { post: Post }) {
         />
         <span
           className={cn(
-            "text-xs font-semibold hidden sm:inline",
+            "text-xs font-semibold hidden md:inline",
             saveState === "saved" ? "text-ok" : saveState === "error" ? "text-bad" : "text-ink-2"
           )}
           role={saveState === "error" ? "alert" : "status"}
@@ -1051,9 +1105,9 @@ export function Editor({ post }: { post: Post }) {
           </div>
         </details>
 
-        <Stamp status={status} key={status} className="stamp-settle hidden sm:inline-flex" />
+        <Stamp status={status} key={status} className="stamp-settle hidden lg:inline-flex" />
 
-        <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }} className="hidden sm:inline-flex">
+        <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }} className="hidden md:inline-flex">
           Pré-visualizar
         </Button>
 
@@ -1152,7 +1206,7 @@ export function Editor({ post }: { post: Post }) {
         </div>
 
         {/* canvas + páginas do carrossel */}
-        <div className="min-h-0 flex flex-col">
+        <div className="relative min-h-0 flex flex-col">
           <div className="shrink-0 flex items-center gap-2 border-b border-border bg-surface px-3 py-2 overflow-x-auto">
             <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-ink-2">
               {allPages.length > 1 ? `Carrossel · ${allPages.length}` : "Páginas"}
@@ -1232,12 +1286,13 @@ export function Editor({ post }: { post: Post }) {
           </div>
 
           <div
-            className="min-h-0 flex-1 overflow-auto bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex items-start justify-center"
+            ref={scrollRef}
+            className="min-h-0 flex-1 overflow-auto bg-surface-2/60 p-3 sm:p-4 lg:p-8 flex"
             onPointerDown={() => setSel(null)}
           >
           <div
             ref={wrapRef}
-            className="editor-canvas relative shadow-[var(--shadow-card)] ring-1 ring-border"
+            className="editor-canvas relative m-auto shadow-[var(--shadow-card)] ring-1 ring-border"
             style={{ width: Math.round(baseW * zoom), flexShrink: 0, "--editor-canvas-width": `${Math.round(baseW * zoom)}px` } as React.CSSProperties}
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -1300,6 +1355,33 @@ export function Editor({ post }: { post: Post }) {
               );
             })}
           </div>
+          </div>
+
+          {/* zoom — dentro da coluna do canvas para nunca cobrir o painel */}
+          <div className="flex absolute bottom-3 right-3 items-center gap-1 bg-surface border border-border rounded-full px-1.5 py-1 shadow-[var(--shadow-card)] z-20">
+            <button
+              onClick={resetZoomFit}
+              className="h-7 rounded-full px-2 text-[11px] font-bold text-ink-2 hover:bg-surface-2 hover:text-ink"
+              aria-label="Ajustar zoom ao ecrã"
+              title="Ajustar ao ecrã"
+            >
+              Ajustar
+            </button>
+            <button
+              onClick={() => zoomBy(-0.15)}
+              className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+              aria-label="Diminuir zoom"
+            >
+              −
+            </button>
+            <span className="tnum text-xs font-bold w-11 text-center">{Math.round(zoom * 100)}%</span>
+            <button
+              onClick={() => zoomBy(0.15)}
+              className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+              aria-label="Aumentar zoom"
+            >
+              +
+            </button>
           </div>
         </div>
 
@@ -1578,25 +1660,6 @@ export function Editor({ post }: { post: Post }) {
         </aside>
       </div>
 
-      {/* zoom */}
-      <div className="flex absolute bottom-20 right-3 lg:bottom-5 lg:right-[19.5rem] items-center gap-1 bg-surface border border-border rounded-full px-1.5 py-1 shadow-[var(--shadow-card)] z-20">
-        <button
-          onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
-          className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
-          aria-label="Diminuir zoom"
-        >
-          −
-        </button>
-        <span className="tnum text-xs font-bold w-11 text-center">{Math.round(zoom * 100)}%</span>
-        <button
-          onClick={() => setZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))}
-          className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
-          aria-label="Aumentar zoom"
-        >
-          +
-        </button>
-      </div>
-
       {/* pré-visualização */}
       {qrOpen && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onClick={() => setQrOpen(false)}>
@@ -1804,7 +1867,7 @@ export function Editor({ post }: { post: Post }) {
 
       {paletteOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-ink/60 grid place-items-center p-4"
+          className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4"
           onClick={() => setPaletteOpen(false)}
         >
           <div
@@ -1925,7 +1988,7 @@ export function Editor({ post }: { post: Post }) {
       )}
       {previewOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-ink/60 grid place-items-center p-4"
+          className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4"
           onClick={() => setPreviewOpen(false)}
         >
           <div
@@ -1954,7 +2017,7 @@ export function Editor({ post }: { post: Post }) {
                     onClick={() => setPreviewIdx((i) => Math.max(0, i - 1))}
                     disabled={previewIdx === 0}
                     aria-label="Página anterior"
-                    className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-ink/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
+                    className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
                   >
                     ‹
                   </button>
@@ -1962,7 +2025,7 @@ export function Editor({ post }: { post: Post }) {
                     onClick={() => setPreviewIdx((i) => Math.min(allPages.length - 1, i + 1))}
                     disabled={previewIdx === allPages.length - 1}
                     aria-label="Página seguinte"
-                    className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-ink/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
+                    className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-lg font-bold text-white backdrop-blur disabled:opacity-30"
                   >
                     ›
                   </button>
@@ -2762,25 +2825,6 @@ function CircleIcon() {
   return (
     <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
       <circle cx="12" cy="12" r="8" />
-    </svg>
-  );
-}
-function PaletteIcon() {
-  return (
-    <svg
-      width={18}
-      height={18}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.7-1.4.2-3 2-3H18a3 3 0 0 0 3-3c0-5-4-10-9-10Z" />
-      <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
-      <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
-      <circle cx="15.5" cy="8" r="1" fill="currentColor" stroke="none" />
     </svg>
   );
 }

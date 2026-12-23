@@ -297,7 +297,7 @@ export function CompetitorsClient({
       </div>
 
       {draft && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-ink/60 p-4" onClick={() => setDraft(null)}>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={() => setDraft(null)}>
           <div
             className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[16px] bg-surface p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
