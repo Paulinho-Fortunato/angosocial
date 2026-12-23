@@ -101,7 +101,7 @@ O workspace examinado em `/home/user/angosocial` não apresentava `.git` nem `.v
 
 ## Vulnerabilidades pendentes
 
-Última análise registou três vulnerabilidades altas em Transformers, Sharp transitivo e tar transitivo. Dry-run sugeriu Transformers `3.8.1` → `4.3.2` (major) para uma via de Sharp. Entretanto verificou-se que a correcção do `tar` também exige a major 8.x (ver actualização de 2026-12-23 abaixo). `src/lib/bg-remove.ts` usa Transformers activamente no browser; verificar compatibilidade/documentação e testes antes da major. Não executar `npm audit fix --force` sem plano.
+Resolvido na actualização de 2026-12-23 (migração para Transformers 4.x, abaixo): `npm audit` passou de 3 altas para **0 vulnerabilidades**. O `.trivyignore` de aceitação temporária foi removido. `src/lib/bg-remove.ts` usa Transformers activamente no browser — a compatibilidade da API usada (`pipeline('background-removal','Xenova/modnet',{dtype,progress_callback})`, `env.allowLocalModels`, `RawImage.fromBlob`) foi confirmada nos tipos da v4.3.2, mas continua a exigir um ensaio manual no browser (remover o fundo de uma imagem) antes do merge que promove a migração.
 
 ## Não confundir
 
@@ -144,3 +144,23 @@ deployment `dpl_3BsnoJNPamXJKcC75pdaVbjdhZo2`, branch de produção `main`).
 - **Produção não actualizada por esta branch**: só após merge para `main`
   é que a Vercel promove um novo deployment. Não foram enviados convites
   nem feitas alterações à BD nesta actualização.
+
+## Actualização 2026-12-23 (2) — CI verde e migração Transformers 4.x
+
+- **Workflow `security-quality` corrigido e verde em `main`** (run
+  `51381649177`): a v0.28.0 do trivy-action estava quebrada (fixava
+  `setup-trivy@v0.2.1`, tag inexistente) → `v0.36.0`; job de
+  qualidade/smoke passou a usar fallbacks placeholder quando não há
+  secrets do GitHub. Semgrep/Gitleaks/Trivy correram pela primeira vez
+  sem achados bloqueantes (as advisories `tar`/`sharp` estavam no
+  `.trivyignore`, já removido).
+- **Migração `@huggingface/transformers` 3.8.1 → 4.3.2** (branch do PR
+  seguinte): `npm audit` **0 vulnerabilidades** (sharp passa a `^0.35.4`,
+  `onnxruntime-node` 1.30.0; o `tar` vulnerável desaparece da árvore).
+  Tipos da v4 confirmam a API usada por `src/lib/bg-remove.ts` sem
+  alterações de código necessárias. Typecheck/lint/build locais OK
+  (build local com stub temporário da fonte Google por falta de rede
+  neste ambiente, revertido). **Falta o ensaio manual no browser**
+  (preview da Vercel: remover fundo de uma imagem em
+  `/imagem` ou no editor) antes do merge — a remoção tem fallback por
+  cor, pelo que uma regressão do modelo degradaria em silêncio.
