@@ -8,6 +8,7 @@ import { Button, Stamp } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { downloadBlob, renderToBlob } from "@/lib/export-image";
 import { adaptDoc, autoFixDoc } from "@/lib/content-tools";
+import { GRAPHICS, getGraphic } from "@/lib/graphics";
 import { AiTool } from "@/components/editor/AiTool";
 import { ImageTool } from "@/components/editor/ImageTool";
 import {
@@ -273,6 +274,7 @@ export function Editor({ post }: { post: Post }) {
   const [previewIdx, setPreviewIdx] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [graphicsOpen, setGraphicsOpen] = useState(false);
   const [qrText, setQrText] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteBase, setPaletteBase] = useState("#4F46E5");
@@ -304,6 +306,7 @@ export function Editor({ post }: { post: Post }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
   const saveSequence = useRef(0);
+  const graphicSeqRef = useRef(0);
   const firstRun = useRef(true);
 
   const selected = doc.elements.find((e) => e.id === sel) ?? null;
@@ -717,6 +720,30 @@ export function Editor({ post }: { post: Post }) {
     setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
     setSel(id);
     setTab("props");
+  }
+
+  /** Adiciona um elemento gráfico da biblioteca, centrado e seleccionável. */
+  function addGraphic(graphicId: string) {
+    const g = getGraphic(graphicId);
+    if (!g) return;
+    beginHistory();
+    const id = `el-g${++graphicSeqRef.current}`;
+    const size = Math.round(Math.min(post.width, post.height) * 0.34);
+    const el: CanvasElement = {
+      id,
+      type: "graphic",
+      graphic: g.id,
+      x: Math.round((post.width - size) / 2),
+      y: Math.round((post.height - size) / 2),
+      w: size,
+      h: size,
+      fill: "#FF6B4A",
+    };
+    setDoc((d) => ({ ...d, elements: [...d.elements, el] }));
+    setSel(id);
+    setTab("props");
+    setGraphicsOpen(false);
+    toast.push(`«${g.label}» adicionado — muda a cor em Propriedades`);
   }
 
   function addLogo() {
@@ -1135,6 +1162,7 @@ export function Editor({ post }: { post: Post }) {
     { key: "image", label: "Imagem", icon: <IconImage width={18} height={18} /> },
     { key: "imagem-tools", label: "Ferramentas de imagem", icon: <IconWand width={18} height={18} />, action: () => setImageToolOpen(true) },
     { key: "shapes", label: "Formas", icon: <IconSquare width={18} height={18} /> },
+    { key: "graphics", label: "Elementos gráficos", icon: <GraphicsIcon />, action: () => setGraphicsOpen(true) },
     { key: "logo", label: "Logótipo", icon: <IconStar width={18} height={18} />, action: addLogo },
     { key: "qr", label: "Código QR", icon: <QrIcon />, action: () => setQrOpen(true) },
     { key: "palette", label: "Paletas de cor", icon: <IconPalette width={18} height={18} />, action: () => setPaletteOpen(true) },
@@ -1149,7 +1177,7 @@ export function Editor({ post }: { post: Post }) {
 
   // toolbar compacta: só o essencial fica visível; o resto vive no
   // menu "Mais" (com etiquetas, para não depender de tooltip)
-  const PRIMARY_TOOL_KEYS = ["select", "text", "image", "shapes", "logo", "qr", "bg"];
+  const PRIMARY_TOOL_KEYS = ["select", "text", "image", "shapes", "graphics", "logo", "bg"];
   const primaryTools = tools.filter((t) => PRIMARY_TOOL_KEYS.includes(t.key));
   const secondaryTools = tools.filter((t) => !PRIMARY_TOOL_KEYS.includes(t.key));
 
@@ -1587,9 +1615,11 @@ export function Editor({ post }: { post: Post }) {
                           ? (el.text ?? "Texto").slice(0, 16)
                           : el.type === "image"
                             ? "Imagem"
-                            : el.type === "ellipse"
-                              ? "Elipse"
-                              : "Forma"}{" "}
+                            : el.type === "graphic"
+                              ? (getGraphic(el.graphic)?.label ?? "Gráfico")
+                              : el.type === "ellipse"
+                                ? "Elipse"
+                                : "Forma"}{" "}
                         · {Math.round(el.w)}×{Math.round(el.h)}
                       </span>
                     </>
@@ -1727,6 +1757,8 @@ export function Editor({ post }: { post: Post }) {
                         <IconType width={14} height={14} />
                       ) : el.type === "image" ? (
                         <IconImage width={14} height={14} />
+                      ) : el.type === "graphic" ? (
+                        <IconSparkle width={14} height={14} />
                       ) : (
                         <IconSquare width={14} height={14} />
                       )}
@@ -1736,9 +1768,11 @@ export function Editor({ post }: { post: Post }) {
                         ? el.text || "Texto"
                         : el.type === "image"
                           ? "Imagem"
-                          : el.type === "ellipse"
-                            ? "Elipse"
-                            : "Retângulo"}
+                          : el.type === "graphic"
+                            ? (getGraphic(el.graphic)?.label ?? "Gráfico")
+                            : el.type === "ellipse"
+                              ? "Elipse"
+                              : "Retângulo"}
                     </span>
                     <button
                       onClick={(e) => {
@@ -1906,6 +1940,52 @@ export function Editor({ post }: { post: Post }) {
           </div>
         </aside>
       </div>
+
+      {/* biblioteca de elementos gráficos */}
+      {graphicsOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4" onClick={() => setGraphicsOpen(false)}>
+          <div
+            className="card w-full max-w-md max-h-[85dvh] overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Elementos gráficos"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold">Elementos gráficos</h3>
+                <p className="mt-0.5 text-xs leading-snug text-ink-2">
+                  Toca num gráfico para o adicionar ao canvas. Depois muda a cor, o tamanho e a posição como qualquer elemento.
+                </p>
+              </div>
+              <button
+                onClick={() => setGraphicsOpen(false)}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-2 hover:bg-surface-2"
+                aria-label="Fechar biblioteca de gráficos"
+              >
+                <IconX width={16} height={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {GRAPHICS.map((g) => (
+                <button
+                  key={g.id}
+                  onClick={() => addGraphic(g.id)}
+                  className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2/50 px-1 py-3 text-ink transition-colors hover:border-primary hover:bg-primary-soft"
+                  aria-label={`Adicionar ${g.label}`}
+                >
+                  <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
+                    {g.paths.map((d, i) => (
+                      <path key={i} d={d} fill="currentColor" />
+                    ))}
+                  </svg>
+                  <span className="text-[11px] font-semibold leading-tight text-ink-2">{g.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* sair com alterações por guardar — avisar antes de perder o trabalho */}
       {leaveOpen && (
@@ -2793,7 +2873,7 @@ function PropsPanel({
         </>
       )}
 
-      {(selected.type === "rect" || selected.type === "ellipse" || selected.type === "line") && (
+      {(selected.type === "rect" || selected.type === "ellipse" || selected.type === "line" || selected.type === "graphic") && (
         <>
           <Field label="Cor de preenchimento">
             <ColorRow colors={brandColors} value={selected.fill ?? "#4F46E5"} onChange={(c) => commitEl(selected.id, { fill: c })} />
@@ -3071,6 +3151,15 @@ function ColorRow({ value, colors, onChange }: { value: string; colors: string[]
 }
 
 /* ícones locais */
+function GraphicsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M17 1.8c.55 3.6 2.1 5.4 5.7 6-3.6.6-5.15 2.4-5.7 6-.55-3.6-2.1-5.4-5.7-6 3.6-.6 5.15-2.4 5.7-6Z" />
+      <circle cx="8" cy="16.5" r="5.2" />
+    </svg>
+  );
+}
+
 function QrIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -257,3 +257,24 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Lógica de gravação extraída para `saveNow()` (sequência anti-
   respostas-atrasadas preservada; alterações durante um save
   invalidam a resposta antiga).
+
+### Ronda 5 — biblioteca de elementos gráficos prontos (PR #7, branch `arena/b7e808ad-angosocial` a partir de `b68802c`)
+
+- Novo tipo de elemento `graphic` (`src/lib/types.ts`): guarda apenas
+  `{ type: "graphic", graphic: "<id>", fill }` — sem mudar base de dados
+  nem templates; documentos antigos continuam a abrir.
+- Biblioteca em `src/lib/graphics.ts`: 16 gráficos preenchíveis em grelha
+  24×24 (Estrela, Coração, Raio, Explosão, Brilho, Seta, Coroa, Sol, Lua,
+  Flor, Nuvem, Balão de fala, Diamante, Escudo, Cruz, Folha). Os 16 foram
+  renderizados e inspeccionados visualmente antes de fechar.
+- **Fonte única de verdade**: o mesmo `path` alimenta o ecrã (SVG inline
+  em `CanvasRenderer.tsx`) e a exportação PNG/JPG (`Path2D` em
+  `export-image.ts`), com a mesma matemática "meet" (escala centrada).
+  O que se vê no editor é o que sai no ficheiro.
+- Editor: botão **Elementos gráficos** abre uma grelha de biblioteca;
+  tocar num gráfico insere-o centrado (34% do lado menor do post,
+  cor predefinida `#FF6B4A`), já seleccionado. Cor, tamanho e posição
+  editam-se nas Propriedades como nos outros elementos; aparece em
+  Camadas pelo nome. Personalidades simples: um tom por gráfico.
+  Para manter a barra compacta, o QR saiu da barra principal para
+  "Mais" e o novo botão entrou no lugar.
