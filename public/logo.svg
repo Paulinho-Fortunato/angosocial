@@ -1,6 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AngoSocial">
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="#4F46E5" />
-  <path d="M26.5 15 H37.5 L49 49 H40.6 L32 27.5 L23.4 49 H15 Z" fill="#FFFFFF" />
-  <path d="M21 37.5 H43 V41.5 H21 Z" fill="#FFFFFF" />
-  <circle cx="32" cy="16.5" r="5.2" fill="#FF6B4A" />
+  <defs>
+    <mask id="encaixe-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect x="0" y="0" width="64" height="64" fill="#FFFFFF" />
+      <rect x="8" y="24" width="32" height="32" rx="9" fill="#000000" />
+    </mask>
+  </defs>
+  <rect x="10" y="26" width="28" height="28" rx="7" fill="#4F46E5" />
+  <rect x="26" y="10" width="28" height="28" rx="7" fill="#FF6B4A" mask="url(#encaixe-gap)" />
 </svg>
