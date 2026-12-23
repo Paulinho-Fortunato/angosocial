@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Button, Stamp } from "@/components/ui";
 import { CanvasRenderer } from "@/components/CanvasRenderer";
 import { Reveal } from "@/components/Reveal";
-import { BRAND_POST, GALLERY, HERO_POST } from "@/lib/landing-data";
+import { BRAND_POST, HERO_POST } from "@/lib/landing-data";
+import { TemplatesShowcase } from "@/components/TemplatesShowcase";
 import {
   IconArrowRight,
   IconCalendar,
@@ -12,6 +13,7 @@ import {
   IconSquare,
   IconStar,
   IconType,
+  IconVerified,
 } from "@/components/icons";
 
 const STEPS = [
@@ -124,7 +126,7 @@ export default function LandingPage() {
                     <LedgerRow key={k}>
                       <div className="flex items-baseline justify-between gap-4 py-2.5">
                         <dt className="text-ink-2">{k}</dt>
-                        <dd className="font-semibold tnum text-right">{k === "Marca" ? <span className="inline-flex items-center justify-end gap-1.5">{v}<svg aria-label="Marca verificada" role="img" width="17" height="17" viewBox="0 0 24 24" fill="#1D9BF0"><path d="M12 2.2 14.7 4l3.25-.05.95 3.1 2.65 1.9-1 3.1 1 3.1-2.65 1.9-.95 3.1-3.25-.05L12 22l-2.7-1.9-3.25.05-.95-3.1-2.65-1.9 1-3.1-1-3.1L6.05 7.1 7 4l3.25.05L12 2.2Z"/><path d="m8.5 12.2 2.2 2.2 4.8-5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></span> : v}</dd>
+                        <dd className="font-semibold tnum text-right">{k === "Marca" ? <span className="inline-flex items-center justify-end gap-1.5">{v}<IconVerified size={17} aria-hidden={false} role="img" aria-label="Marca verificada" /></span> : v}</dd>
                       </div>
                     </LedgerRow>
                   ))}
@@ -180,31 +182,8 @@ export default function LandingPage() {
             </Button>
           </Reveal>
 
-          <div className="mt-10 -mx-5 px-5 overflow-x-auto pb-4">
-            <div className="flex gap-4 w-max">
-              {GALLERY.map((t, i) => (
-                <Reveal key={t.name} delay={i * 70}>
-                  <Link
-                    href="/templates"
-                    className="group block w-[190px] sm:w-[220px]"
-                  >
-                    <div className="rounded-[14px] overflow-hidden border border-border bg-surface shadow-[var(--shadow-card)] transition-transform duration-200 group-hover:-translate-y-1">
-                      <CanvasRenderer doc={t.doc} width={t.w} height={t.h} />
-                      <div className="px-3.5 py-3 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold truncate">{t.name}</p>
-                          <p className="text-xs text-ink-2">{t.category}</p>
-                        </div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-border text-ink-2">
-                          Grátis
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                </Reveal>
-              ))}
-            </div>
-          </div>
+          {/* modelos activos da biblioteca real (tabela `templates`) */}
+          <TemplatesShowcase />
         </div>
       </section>
 

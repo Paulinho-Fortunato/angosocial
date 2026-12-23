@@ -37,6 +37,7 @@ import {
   IconTrash,
   IconType,
   IconUndo,
+  IconVerified,
   IconX,
 } from "@/components/icons";
 
@@ -996,7 +997,7 @@ export function Editor({ post }: { post: Post }) {
   }
 
   return (
-    <div className="-mx-4 lg:-mx-8 -my-6 lg:-my-8 flex flex-col h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-4rem)]">
+    <div className="-mx-4 lg:-mx-8 -my-6 lg:-my-8 flex flex-col h-[100dvh]">
       {/* barra superior */}
       <header className="shrink-0 border-b border-border bg-surface px-3 lg:px-4 h-14 flex items-center gap-2 lg:gap-3">
         <button
@@ -2324,6 +2325,17 @@ function PropsPanel({
                 )}
               >
                 Aa
+              </button>
+              <button
+                onClick={() => commitEl(selected.id, { verified: !selected.verified })}
+                aria-pressed={!!selected.verified}
+                title="Selo visual junto ao texto — não indica verificação oficial por nenhuma rede social"
+                className={cn(
+                  "h-9 flex-1 rounded-lg border text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5",
+                  selected.verified ? "border-primary bg-primary-soft text-primary" : "border-border text-ink-2"
+                )}
+              >
+                <IconVerified size={14} /> Selo
               </button>
             </div>
           </Field>

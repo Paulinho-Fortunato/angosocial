@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AngoSocial
 
-## Getting Started
+Aplicação Next.js para criar, editar, organizar e preparar publicações para redes sociais. Produto dirigido a pequenos negócios, criadores e equipas lusófonas, com prioridade à clareza, consistência visual e fluxo rápido de templates → edição → exportação/planeamento.
 
-First, run the development server:
+## Documentação útil
+
+- [`docs/MANUAL_UTILIZADOR_NOVO.md`](docs/MANUAL_UTILIZADOR_NOVO.md) — manual para novos utilizadores.
+- [`docs/PROMPT_CONTEXTO_IA.md`](docs/PROMPT_CONTEXTO_IA.md) — prompt de continuidade detalhado para outra IA.
+- [`docs/ARQUITETURA_E_ESTADO.md`](docs/ARQUITETURA_E_ESTADO.md) — arquitectura, estado, riscos e próximos passos.
+- `PRODUCT.md`, `DESIGN.md`, `AGENTS.md` — visão do produto, direcção visual e regras técnicas locais.
+- `SECURITY_QUALITY.md`, `AUDITORIA_FINAL.md`, `RELATORIO_AUDITORIA_SEGURANCA.md` — documentos de segurança/qualidade existentes; validar a actualidade.
+
+## Requisitos e execução
+
+Requer Node.js compatível com a versão Next.js do `package.json` e npm. Instalação e comandos:
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Scripts disponíveis: `dev`, `build`, `start`, `lint`, `typecheck`, `test:e2e`, `audit:deps`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+A aplicação requer configuração de ambiente Supabase (Auth/Postgres) — ver [`.env.example`](.env.example) para os nomes das variáveis, sem valores reais. Nunca guardar `.env*`, tokens ou credenciais no Git ou publicar em serviços.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Arquitectura breve
 
-## Learn More
+- `src/app`: App Router; páginas públicas e área autenticada `src/app/(app)`.
+- `src/components`: shell, UI, editor, canvas e templates. A galeria da homepage (`TemplatesShowcase`) lê os templates activos da tabela `templates`, a mesma fonte da biblioteca — sem cartões estáticos de demonstração.
+- `src/lib`: tipos, integração Supabase, exportação, ferramentas e lógica do canvas. Elementos de texto podem ter `verified: true`, que desenha um selo visual junto ao texto no ecrã (`CanvasRenderer`/`IconVerified`) e na exportação PNG/JPG — é apenas decorativo, não é verificação oficial por nenhuma rede social.
+- `supabase/migrations`: alterações SQL; inspeccionar e validar antes de aplicar.
+- `public`: assets estáticos (inclui `coffee-illustration.svg`, usada no hero da landing).
+- `tests`: testes automatizados.
 
-To learn more about Next.js, take a look at the following resources:
+## Publicação e limitações
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Produção conhecida: [angosocial.vercel.app](https://angosocial.vercel.app) (branch de produção Vercel: `main`). Confirma sempre o branch/commit e o deployment antes de declarar publicação concluída — ver o estado actualizado em `docs/ARQUITETURA_E_ESTADO.md`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+A publicação directa automática às redes sociais não deve ser prometida sem prova de implementação activa. Não criar convites/e-mails reais sem autorização expressa.

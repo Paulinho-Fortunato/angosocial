@@ -1,4 +1,5 @@
 import type { CanvasDoc } from "./types";
+import { VERIFIED_SEAL_PATH } from "./types";
 
 /**
  * Desenha um documento de canvas numa canvas real a tamanho cheio
@@ -57,27 +58,46 @@ export async function renderToBlob(
       const raw = el.uppercase ? (el.text ?? "").toUpperCase() : el.text ?? "";
       const lineH = size * (el.lineHeight ?? 1.2);
       const lines = wrapText(ctx, raw, el.w);
+      const align = el.align ?? "left";
       const anchorX =
-        (el.align ?? "left") === "center"
-          ? el.x + el.w / 2
-          : (el.align ?? "left") === "right"
-            ? el.x + el.w
-            : el.x;
+        align === "center" ? el.x + el.w / 2 : align === "right" ? el.x + el.w : el.x;
+      // Selo de verificação: reserva o espaço à direita do texto para o
+      // grupo (texto + selo) ficar alinhado como no ecrã. A quebra de
+      // linha não conta o selo — um handle que encha a caixa exacta pode
+      // encostar à borda na exportação.
+      const badge = size * 0.95;
+      const badgeGap = size * 0.18;
+      const showBadge = !!el.verified && raw.length > 0;
+      const badgeExtra = showBadge ? badge + badgeGap : 0;
+      const drawX =
+        align === "center" ? anchorX - badgeExtra / 2 : align === "right" ? anchorX - badgeExtra : anchorX;
       lines.forEach((line, i) => {
         const y = el.y + i * lineH;
         if (el.stroke) {
           if (el.letterSpacing) {
-            drawTracked(ctx, line, anchorX, y, el.align ?? "left", el.letterSpacing, "stroke");
+            drawTracked(ctx, line, drawX, y, align, el.letterSpacing, "stroke");
           } else {
-            ctx.strokeText(line, anchorX, y);
+            ctx.strokeText(line, drawX, y);
           }
         }
         if (el.letterSpacing) {
-          drawTracked(ctx, line, anchorX, y, el.align ?? "left", el.letterSpacing);
+          drawTracked(ctx, line, drawX, y, align, el.letterSpacing);
         } else {
-          ctx.fillText(line, anchorX, y);
+          ctx.fillText(line, drawX, y);
         }
       });
+      if (showBadge && lines.length > 0) {
+        const last = lines[lines.length - 1];
+        const lastW = el.letterSpacing
+          ? [...last].reduce((sum, c) => sum + ctx.measureText(c).width, 0) +
+            el.letterSpacing * Math.max(last.length - 1, 0)
+          : ctx.measureText(last).width;
+        const lastY = el.y + (lines.length - 1) * lineH;
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        drawVerifiedSeal(ctx, drawX + lastW + badgeGap, lastY + size * 0.1, badge);
+      }
     } else if (el.type === "image" && el.src) {
       const img = await loadImage(el.src);
       const r = el.radius ?? 0;
@@ -114,6 +134,25 @@ export async function renderToBlob(
       quality
     );
   });
+}
+
+/** Desenha o selo de verificação (viewBox 24×24) reutilizando o mesmo traçado do ícone web. */
+function drawVerifiedSeal(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.fillStyle = "#1D9BF0";
+  ctx.fill(new Path2D(VERIFIED_SEAL_PATH));
+  ctx.beginPath();
+  ctx.moveTo(8.5, 12.2);
+  ctx.lineTo(10.7, 14.4);
+  ctx.lineTo(15.5, 9.4);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.restore();
 }
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {

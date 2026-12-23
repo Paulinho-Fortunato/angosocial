@@ -32,6 +32,14 @@ export interface ImageCrop {
   fy: number;
 }
 
+/**
+ * Traçado do selo de "conta verificada" (viewBox 24×24) — partilhado entre
+ * o ícone SVG (`IconVerified`) e a exportação em canvas 2D. Manter uma
+ * única fonte evita desenhar dois selos diferentes no ecrã e no ficheiro.
+ */
+export const VERIFIED_SEAL_PATH =
+  "M12 2.2 14.7 4l3.25-.05.95 3.1 2.65 1.9-1 3.1 1 3.1-2.65 1.9-.95 3.1-3.25-.05L12 22l-2.7-1.9-3.25.05-.95-3.1-2.65-1.9 1-3.1-1-3.1L6.05 7.1 7 4l3.25.05L12 2.2Z";
+
 export interface CanvasElement {
   id: string;
   type: ElementType;
@@ -41,6 +49,12 @@ export interface CanvasElement {
   h: number;
   // texto
   text?: string;
+  /**
+   * Mostra um selo visual de verificação ao lado do texto (ex.: um @utilizador).
+   * É apenas um elemento decorativo do design — não indica verificação
+   * oficial por qualquer rede social.
+   */
+  verified?: boolean;
   fontSize?: number;
   weight?: number;
   fontFamily?: string;

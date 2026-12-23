@@ -1,0 +1,146 @@
+# AngoSocial — arquitectura e estado de continuidade
+
+Actualizado em 2026-12-23. Documento de referência do workspace; conferir o repositório/produção antes de agir.
+
+## Resumo executivo
+
+Aplicação Next.js com editor visual de posts, biblioteca de templates, contas Supabase, organização de conteúdos e áreas de planeamento. A publicação directa em redes sociais não deve ser anunciada como funcional sem confirmação da implementação e integração oficial.
+
+## Arquitectura
+
+```text
+Browser
+ ├─ Next.js App Router (src/app)
+ │   ├─ páginas públicas: home, login/registo, termos, privacidade, ajuda
+ │   ├─ grupo (app): dashboard, conteúdos, editor, templates, calendário, marcas…
+ │   └─ endpoints API (src/app/api)
+ ├─ componentes React (src/components)
+ │   ├─ AppShell e UI genérica
+ │   ├─ Editor → CanvasRenderer → documento JSON CanvasDoc
+ │   └─ TemplatesShowcase → consulta templates activos
+ ├─ lógica e tipos (src/lib)
+ │   ├─ clientes Supabase browser/server
+ │   ├─ exportação, transformação, AI e remoção de fundo
+ │   └─ formatos, categorias e estados
+ └─ Supabase
+     ├─ Auth
+     ├─ Postgres (templates, posts, marcas, favoritos…)
+     ├─ Storage (ficheiros/assets, conforme configuração)
+     └─ migrations SQL em supabase/migrations
+```
+
+## Estrutura de pastas
+
+| Caminho | Responsabilidade |
+|---|---|
+| `src/app/page.tsx` | Página inicial pública e demonstração do produto |
+| `src/app/(app)/` | Funcionalidades autenticadas |
+| `src/app/(app)/editor/[id]/` | Rota de edição de uma publicação |
+| `src/app/(app)/templates/` | Biblioteca, filtros, favoritos e criação baseada em template |
+| `src/components/AppShell.tsx` | Navegação/layout das páginas internas |
+| `src/components/editor/Editor.tsx` | Ferramentas de edição, canvas, histórico, propriedades e exportação |
+| `src/components/CanvasRenderer.tsx` | Renderizador partilhado do documento de canvas |
+| `src/components/TemplatesShowcase.tsx` | Galeria de homepage ligada aos templates activos no Supabase |
+| `src/components/icons.tsx` | Ícones SVG da interface; inclui `IconVerified` |
+| `src/lib/types.ts` | Tipos TypeScript de posts, templates e canvas |
+| `src/lib/supabase/` | Clientes browser/server e integração Supabase |
+| `src/lib/bg-remove.ts` | Remoção de fundo via Transformers no browser |
+| `src/lib/export-image.ts` | Exportação de imagens/documentos |
+| `src/lib/content-tools.ts` | Transformações e adaptações de conteúdo |
+| `src/lib/landing-data.ts` | Conteúdo de demonstração da homepage (ex.: HERO_POST) |
+| `src/app/api/` | Endpoints server-side |
+| `supabase/migrations/` | Migrações de schema/policies; aplicar com cautela |
+| `tests/e2e/` | Testes Playwright existentes |
+| `public/` | Recursos estáticos (inclui `coffee-illustration.svg`) |
+| `docs/` | Guias de produto, segurança e continuidade |
+
+## Tecnologias e comandos
+
+- Next.js 16.5.3 (App Router), React 19, TypeScript, Tailwind CSS 4.
+- Supabase Auth/Postgres/Storage.
+- Vercel para deployment.
+- Dependências relevantes: `@huggingface/transformers`, `qrcode`.
+
+Comandos definidos no `package.json`:
+
+```text
+npm run dev       desenvolvimento
+npm run build     build de produção
+npm run start     servidor de produção local
+npm run lint      ESLint
+npm run typecheck TypeScript sem emitir ficheiros
+npm run test:e2e  Playwright
+npm run audit:deps npm audit com limiar critical (não substitui auditoria completa)
+```
+
+## Configuração e segurança
+
+- A aplicação usa configuração Supabase via variáveis de ambiente. Nomes exactos podem ser lidos no código cliente/server; nunca colocar valores secretos neste documento.
+- Regra geral, arquivos do projecto excluem `.env*`, tokens, `node_modules`, `.next`, caches e credenciais. A edição actual do pacote inclui `.env.local` real por pedido explícito do utilizador; não enviar para GitHub nem publicar.
+- Ler `AGENTS.md` antes de editar. Esta versão do Next.js pede atenção a APIs quebradas e instruções locais.
+- Não enviar convites reais ou e-mails. Não expor segredos. Rever RLS antes de mexer em dados/permissões.
+
+## Estado das alterações recentes
+
+### Código no workspace
+
+- O editor foi remodelado para ocupar viewport e adaptar o canvas em mobile/desktop.
+- SVG `IconVerified` e flag de texto `verified` usados pelo renderer/editor.
+- Homepage actualizada com `TemplatesShowcase` para ler os templates activos de `public.templates`.
+- Favorito duplicado removido dos cartões em `/templates`.
+- Hero anterior transformado em campanha de café e SVG asset próprio.
+- Build validado com `npm run build` após essas mudanças, gerando 38 rotas. Repetir os testes antes de publicar.
+
+### Base de dados
+
+Foi alterado em produção o JSON dos templates activos para pôr `verified: true` nos elementos de texto cujo conteúdo começa com `@`. A consulta posterior confirmou seis modelos. Não repetir update sem verificar primeiro o estado.
+
+### Git/deploy
+
+O workspace examinado em `/home/user/angosocial` não apresentava `.git` nem `.vercel`. As alterações de código locais não foram enviadas ao GitHub/Vercel no último estado. Produção anteriormente confirmada como READY/PROMOTED no commit `e7c46d13ff567d3c5e22e0b9168c6fc58a9a7933`, deployment `dpl_3BsnoJNPamXJKcC75pdaVbjdhZo2`. Tratar esse deploy como versão anterior até verificar.
+
+## Vulnerabilidades pendentes
+
+Última análise registou três vulnerabilidades altas em Transformers, Sharp transitivo e tar transitivo. Dry-run sugeriu Transformers `3.8.1` → `4.3.2` (major) para uma via de Sharp. Entretanto verificou-se que a correcção do `tar` também exige a major 8.x (ver actualização de 2026-12-23 abaixo). `src/lib/bg-remove.ts` usa Transformers activamente no browser; verificar compatibilidade/documentação e testes antes da major. Não executar `npm audit fix --force` sem plano.
+
+## Não confundir
+
+- Template activo no banco ≠ template de facto publicado no frontend se o deploy estiver atrasado.
+- Data no calendário ≠ publicação enviada para uma rede.
+- Selo SVG ≠ verificação de conta por terceiros.
+- `npm run build` local passou ≠ deployment confirmado.
+- Alteração na base de dados de produção já foi persistida; alterações de interface podem ainda não estar em produção.
+
+## Actualização 2026-12-23 (branch `arena/c1850c47-angosocial`)
+
+Verificado contra GitHub/Supabase/Vercel reais; o clone partia do commit
+`e7c46d13ff567d3c5e22e0b9168c6fc58a9a7933` (produção READY/PROMOTED,
+deployment `dpl_3BsnoJNPamXJKcC75pdaVbjdhZo2`, branch de produção `main`).
+
+- **Selo implementado ponta a ponta**: `verified?: boolean` em
+  `CanvasElement` (`src/lib/types.ts`, com `VERIFIED_SEAL_PATH` partilhado),
+  `IconVerified` (`src/components/icons.tsx`), selo inline no
+  `CanvasRenderer`, botão "Selo" no painel de texto do editor e desenho
+  do mesmo selo na exportação PNG/JPG (`src/lib/export-image.ts`) para o
+  ficheiro exportado não divergir do ecrã. Os 6 templates activos com
+  `verified: true` na BD de produção passam a mostrar o selo. É só visual.
+- **Galeria dinâmica da homepage**: novo `TemplatesShowcase` consulta
+  `templates` activos (mesma tabela da biblioteca) com estados de
+  carregamento/erro/vazio explícitos; a galeria estática `GALLERY` foi removida.
+- **Templates**: removido o segundo botão de favorito por cartão (fica a
+  estrela sobreposta).
+- **Editor em viewport completo**: a `AppShell` esconde a navegação global
+  na rota `/editor/*` e o editor ocupa `100dvh`.
+- **Ilustração de café** própria em `public/coffee-illustration.svg`,
+  usada no `HERO_POST` da landing.
+- **Vulnerabilidades (reavaliado)**: continuam 3 altas. O `tar` 7.5.24 já é
+  a última 7.x e a correcção está na 8.x, que `onnxruntime-node@1.21.0`
+  (`tar ^7.0.1`) não aceita — `npm audit fix` sem `--force` não aplica nada
+  (confirmado por dry-run). As três correcções ficam acopladas à migração
+  **testada no browser** para `@huggingface/transformers` 4.x (a remoção
+  de fundo tem fallback por cor, logo uma migração má degradaria em
+  silêncio — testar antes de promover). Não usar overrides/`--force` sem
+  esse ensaio.
+- **Produção não actualizada por esta branch**: só após merge para `main`
+  é que a Vercel promove um novo deployment. Não foram enviados convites
+  nem feitas alterações à BD nesta actualização.

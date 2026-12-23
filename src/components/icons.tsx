@@ -1,4 +1,5 @@
 import type { SVGProps } from "react";
+import { VERIFIED_SEAL_PATH } from "@/lib/types";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -352,4 +353,26 @@ export const IconVideo = (p: P) => (
     <path d="M16 10.5l5-3v9l-5-3" />
   </svg>
 );
+
+/**
+ * Selo de verificação (forma recortada + visto branco). Decorativo por
+ * omissão (`aria-hidden`): quem o usa deve garantir texto alternativo
+ * quando o selo transmitir informação.
+ */
+export const IconVerified = (p: P) => {
+  const { fill, ...rest } = p;
+  return (
+    <svg aria-hidden="true" {...base(rest)} fill={fill ?? "#1D9BF0"} stroke="none">
+      <path d={VERIFIED_SEAL_PATH} />
+      <path
+        d="m8.5 12.2 2.2 2.2 4.8-5"
+        fill="none"
+        stroke="#fff"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
 
