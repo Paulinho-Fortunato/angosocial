@@ -278,3 +278,30 @@ O autoguardado era obrigatório e contínuo. Agora:
   Camadas pelo nome. Personalidades simples: um tom por gráfico.
   Para manter a barra compacta, o QR saiu da barra principal para
   "Mais" e o novo botão entrou no lugar.
+
+### Ronda 6 — mais elementos, redes sociais e pesquisa (PR #8, branch `arena/6b951bbd-angosocial` a partir de `7b27bb7`)
+
+- Biblioteca passa de 16 para **52 elementos**, em duas secções no modal:
+  **Decorações** (36) e **Redes sociais** (16).
+- Decorações novas desenhadas à mão (grelha 24×24, preenchimento sólido):
+  Localização, Sino, Relógio, Microfone, Câmara, Telemóvel, Email,
+  Presente, Cadeado, Chave, Play, Etiqueta, Percentagem, Fita prémio,
+  Atenção, Música, Café, Avião, Carrinho e Tesoura. Furos (ex.: argola
+  do relógio, lente da câmara) são sub-traçados no sentido inverso no
+  MESMO path (regra nonzero do SVG/canvas); formas sem furos usam
+  vários `paths` em união.
+- Redes sociais: Instagram, Facebook, Messenger, WhatsApp, TikTok,
+  YouTube, X, LinkedIn, Telegram, Pinterest, Snapchat, Threads,
+  Discord, Twitch, Bluesky e Spotify — formas do projecto
+  `simple-icons` (CC0-1.0), excepto o LinkedIn ("in") desenhado à mão
+  (ausente da versão actual da biblioteca), verificado na mesma folha.
+  Cada marca insere com a **cor oficial como predefinida**
+  (`defaultFill`); continua editável nas Propriedades.
+- **Pesquisa** no topo do modal (`graphicMatches` em `graphics.ts`):
+  casa nome, id e palavras-chave (`keywords`, ex.: "zap" → WhatsApp,
+  "musica" → Música), insensível a acentos e maiúsculas, com estado
+  vazio + "Limpar pesquisa". Cabeçalho e pesquisa ficam fixos; só a
+  grelha rola.
+- Verificação: folha com os 52 elementos renderizada (resvg) e
+  inspeccionada visualmente — todos reconhecíveis, furos correctos.
+  Typecheck limpo, lint 0 erros, build 38 rotas. Sem alterações à BD.

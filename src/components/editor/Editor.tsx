@@ -8,7 +8,7 @@ import { Button, Stamp } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { downloadBlob, renderToBlob } from "@/lib/export-image";
 import { adaptDoc, autoFixDoc } from "@/lib/content-tools";
-import { GRAPHICS, getGraphic } from "@/lib/graphics";
+import { GRAPHICS, getGraphic, graphicMatches } from "@/lib/graphics";
 import { AiTool } from "@/components/editor/AiTool";
 import { ImageTool } from "@/components/editor/ImageTool";
 import {
@@ -36,6 +36,7 @@ import {
   IconMessage,
   IconPalette,
   IconRedo,
+  IconSearch,
   IconSquare,
   IconSparkle,
   IconStar,
@@ -275,6 +276,7 @@ export function Editor({ post }: { post: Post }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [graphicsOpen, setGraphicsOpen] = useState(false);
+  const [graphicsQuery, setGraphicsQuery] = useState("");
   const [qrText, setQrText] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteBase, setPaletteBase] = useState("#4F46E5");
@@ -745,6 +747,18 @@ export function Editor({ post }: { post: Post }) {
     setGraphicsOpen(false);
     toast.push(`«${g.label}» adicionado — muda a cor em Propriedades`);
   }
+
+  function closeGraphics() {
+    setGraphicsOpen(false);
+    setGraphicsQuery("");
+  }
+
+  const visibleDecor = GRAPHICS.filter(
+    (g) => g.category === "decor" && graphicMatches(g, graphicsQuery),
+  );
+  const visibleSocial = GRAPHICS.filter(
+    (g) => g.category === "social" && graphicMatches(g, graphicsQuery),
+  );
 
   function addLogo() {
     beginHistory();
@@ -1943,45 +1957,98 @@ export function Editor({ post }: { post: Post }) {
 
       {/* biblioteca de elementos gráficos */}
       {graphicsOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4" onClick={() => setGraphicsOpen(false)}>
+        <div className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4" onClick={closeGraphics}>
           <div
-            className="card w-full max-w-md max-h-[85dvh] overflow-y-auto p-5 space-y-4"
+            className="card flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden p-5"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-label="Elementos gráficos"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-extrabold">Elementos gráficos</h3>
                 <p className="mt-0.5 text-xs leading-snug text-ink-2">
-                  Toca num gráfico para o adicionar ao canvas. Depois muda a cor, o tamanho e a posição como qualquer elemento.
+                  Pesquisa ou toca num elemento para o adicionar ao canvas. Depois muda a cor, o tamanho e a posição como qualquer elemento.
                 </p>
               </div>
               <button
-                onClick={() => setGraphicsOpen(false)}
+                onClick={closeGraphics}
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-2 hover:bg-surface-2"
                 aria-label="Fechar biblioteca de gráficos"
               >
                 <IconX width={16} height={16} />
               </button>
             </div>
-            <div className="grid grid-cols-4 gap-2">
-              {GRAPHICS.map((g) => (
-                <button
-                  key={g.id}
-                  onClick={() => addGraphic(g.id)}
-                  className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2/50 px-1 py-3 text-ink transition-colors hover:border-primary hover:bg-primary-soft"
-                  aria-label={`Adicionar ${g.label}`}
-                >
-                  <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
-                    {g.paths.map((d, i) => (
-                      <path key={i} d={d} fill="currentColor" />
-                    ))}
-                  </svg>
-                  <span className="text-[11px] font-semibold leading-tight text-ink-2">{g.label}</span>
-                </button>
-              ))}
+            <div className="relative mt-4 shrink-0">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-2">
+                <IconSearch width={16} height={16} />
+              </span>
+              <input
+                value={graphicsQuery}
+                onChange={(e) => setGraphicsQuery(e.target.value)}
+                placeholder="Pesquisar… (ex.: coração, zap, música)"
+                className="input w-full"
+                style={{ paddingLeft: 38 }}
+                aria-label="Pesquisar elementos gráficos"
+              />
+            </div>
+            <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+              {visibleDecor.length === 0 && visibleSocial.length === 0 ? (
+                <div className="py-8 text-center">
+                  <p className="text-sm text-ink-2">Nenhum elemento encontrado para “{graphicsQuery}”.</p>
+                  <button onClick={() => setGraphicsQuery("")} className="mt-2 text-sm font-bold text-primary hover:underline">
+                    Limpar pesquisa
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {visibleDecor.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Decorações</h4>
+                      <div className="grid grid-cols-4 gap-2">
+                        {visibleDecor.map((g) => (
+                          <button
+                            key={g.id}
+                            onClick={() => addGraphic(g.id)}
+                            className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2/50 px-1 py-3 text-ink transition-colors hover:border-primary hover:bg-primary-soft"
+                            aria-label={`Adicionar ${g.label}`}
+                          >
+                            <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
+                              {g.paths.map((d, i) => (
+                                <path key={i} d={d} fill={g.defaultFill ?? "currentColor"} />
+                              ))}
+                            </svg>
+                            <span className="text-[11px] font-semibold leading-tight text-ink-2">{g.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {visibleSocial.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Redes sociais</h4>
+                      <div className="grid grid-cols-4 gap-2">
+                        {visibleSocial.map((g) => (
+                          <button
+                            key={g.id}
+                            onClick={() => addGraphic(g.id)}
+                            className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2/50 px-1 py-3 text-ink transition-colors hover:border-primary hover:bg-primary-soft"
+                            aria-label={`Adicionar ${g.label}`}
+                          >
+                            <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true">
+                              {g.paths.map((d, i) => (
+                                <path key={i} d={d} fill={g.defaultFill ?? "currentColor"} />
+                              ))}
+                            </svg>
+                            <span className="text-[11px] font-semibold leading-tight text-ink-2">{g.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </div>
