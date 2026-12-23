@@ -42,9 +42,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Trivy filesystem, dependencies and misconfiguration scan
-        # Nota: as tags do trivy-action usam o prefixo "v" (@v0.28.0);
-        # sem ele o job falha no setup ("unable to find version").
-        uses: aquasecurity/trivy-action@v0.28.0
+        # Nota: as tags do trivy-action usam o prefixo "v". A v0.28.0 está
+        # quebrada a montante (fixa aquasecurity/setup-trivy@v0.2.1, tag que
+        # nunca existiu — o job falha no setup); a v0.36.0 fixa setup-trivy
+        # por SHA (v0.2.6) e mantém todos os inputs usados abaixo.
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
