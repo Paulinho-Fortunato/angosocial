@@ -403,3 +403,29 @@ O autoguardado era obrigatório e contínuo. Agora:
   passou a só "Fotos grátis". Resultado: a funcionalidade **funciona
   já sem qualquer chave**; a Pexels entra sozinha se/quando houver
   chave. Shape da Openverse verificado contra a API real.
+
+### Logótipo — novo símbolo (apenas assets, commit separado no PR #11)
+
+- Inspecção prévia: existiam **duas identidades** — `public/logo.svg`
+  (e cópia em `src/app/icon.svg`): tile indigo com linhas finas, "A"
+  fino e barra coral minúscula (ilegível a 16–32px); e
+  `public/angosocial-app-icon.png` (favicon): gradiente
+  laranja/rosa/roxo com "A" curvo e bolha de partilha detalhados
+  (path AI, frágil a tamanhos pequenos e fora da paleta declarada).
+- Novo símbolo único (64×64, vectorial limpo, sem gradientes nem
+  linhas finas): tile indigo `#4F46E5` (mantido), "A" branco bold de
+  ápice plano com travessa, e **nó coral `#FF6B4A` integrado no ápice**
+  (ligação social; sobrevive a 24px). Desenhado e comparado em
+  variantes (_actual/V1/V2/V3/V4 e refinamentos) em folhas resvg
+  (fundos claro/escuro × 16/24/32/48/128px) antes de aplicar.
+- Arquivos substituídos (mesmos caminhos — zero alterações de código,
+  `alt=""` e wordmark HTML mantidos): `public/logo.svg`,
+  `src/app/icon.svg`, `public/angosocial-app-icon.png` (512px
+  gerado do SVG). Onde aparece: landing (2 cabeçalhos), login,
+  registo, recuperar, redefinir, sidebar da app (3 sítios) e favicon.
+- Reversão trivial: `git revert <commit-do-logo>` repõe os três
+  ficheiros do estado anterior (`ffe82c0`).
+- Publicação: **não integrada em produção sem pedido explícito**
+  (brief do utilizador). Nota: por a sessão estar ligada ao branch
+  do PR #11 (fotos), este commit viaja nesse PR até haver decisão;
+  o merge passa a publicar as duas frentes.
