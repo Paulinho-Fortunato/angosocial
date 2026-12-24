@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/toast";
+import { CanvasRenderer } from "@/components/CanvasRenderer";
+import type { CanvasDoc } from "@/lib/types";
 import {
   IconCheck,
   IconChevronDown,
@@ -13,6 +15,7 @@ import {
   IconFile,
   IconFolder,
   IconGrid,
+  IconImage,
   IconPencil,
   IconSearch,
   IconSend,
@@ -355,6 +358,100 @@ function TemplateEditPanel({
         )}
       </div>
     </div>
+  );
+}
+
+/** Capa do template: carrega a 1ª página só quando a linha se aproxima
+ * do ecrã (a lista não arrasta todos os desenhos de uma vez). Tocar na
+ * capa abre o editor completo do template. */
+function TemplateThumb({
+  id,
+  name,
+  width,
+  height,
+}: {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const [shouldLoad, setShouldLoad] = useState(false);
+  const [doc, setDoc] = useState<CanvasDoc | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const ob = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setShouldLoad(true);
+          ob.disconnect();
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    ob.observe(el);
+    return () => ob.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!shouldLoad) return;
+    let alive = true;
+    fetch(`/api/admin/templates/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive) return;
+        if (!d) {
+          setFailed(true);
+          return;
+        }
+        setDoc((d.doc as CanvasDoc | null) ?? null);
+        setPreviewUrl((d.preview_url as string | null) ?? null);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [shouldLoad, id]);
+
+  const w = width > 0 ? width : 1080;
+  const h = height > 0 ? height : 1080;
+  const portrait = h > w;
+  const frameStyle: React.CSSProperties = portrait
+    ? { height: "100%", aspectRatio: `${w} / ${h}` }
+    : { width: "100%", aspectRatio: `${w} / ${h}` };
+
+  return (
+    <Link
+      ref={ref}
+      href={`/admin/templates/${id}`}
+      title={`Editar desenho — ${name}`}
+      aria-label={`Capa de ${name} — abrir no editor`}
+      className="relative grid h-24 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-surface-2 transition hover:border-primary sm:w-20"
+    >
+      {doc ? (
+        <div style={frameStyle} className="shrink-0">
+          <CanvasRenderer doc={doc} width={w} height={h} />
+        </div>
+      ) : previewUrl && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={previewUrl} alt="" className="h-full w-full object-cover" />
+      ) : failed ? (
+        <span className="grid place-items-center text-ink-2" aria-hidden="true">
+          <IconImage size={20} />
+        </span>
+      ) : (
+        <span className="animate-pulse text-ink-2" aria-hidden="true">
+          <IconGrid size={20} />
+        </span>
+      )}
+    </Link>
   );
 }
 
@@ -918,6 +1015,7 @@ export function AdminClient({
               return (
                 <li key={t.id} className="py-3">
                   <div className="flex flex-wrap items-center gap-2.5">
+                    <TemplateThumb id={t.id} name={t.name} width={t.width} height={t.height} />
                     <div className="min-w-0 flex-1 basis-56">
                       <p className="flex flex-wrap items-center gap-1.5 px-2 text-sm font-bold">
                         {t.name}

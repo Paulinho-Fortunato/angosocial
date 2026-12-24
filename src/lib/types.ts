@@ -68,6 +68,9 @@ export interface CanvasElement {
   stroke?: TextStroke | null;
   // forma
   fill?: string;
+  /** Preenchimento da forma com imagem (URL ou data URL; recortada pela
+   * forma). Tem prioridade sobre `fill`; o ajuste usa `fit`. */
+  fillImage?: string;
   radius?: number;
   // elemento gráfico da biblioteca (`src/lib/graphics.ts`): guarda só o id;
   // os traçados vivem na biblioteca e são desenhados no ecrã e na exportação

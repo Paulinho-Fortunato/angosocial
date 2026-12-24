@@ -130,22 +130,42 @@ export async function renderToBlob(
         for (const d of g.paths) ctx.fill(new Path2D(d));
         ctx.restore();
       }
-    } else {
-      ctx.fillStyle = el.fill ?? "#e5e7eb";
-      if (el.type === "ellipse") {
+    } else if (el.type === "rect" || el.type === "ellipse" || el.type === "line") {
+      if (el.fillImage) {
+        // forma preenchida com imagem: recorta pelo traçado da forma e
+        // desenha a imagem em modo cover/contain, como no ecrã
+        const img = await loadImage(el.fillImage);
         ctx.beginPath();
-        ctx.ellipse(el.x + el.w / 2, el.y + el.h / 2, el.w / 2, el.h / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (el.type === "ellipse") {
+          ctx.ellipse(el.x + el.w / 2, el.y + el.h / 2, el.w / 2, el.h / 2, 0, 0, Math.PI * 2);
+        } else if ((el.radius ?? 0) > 0 && el.type === "rect") {
+          roundRect(ctx, el.x, el.y, el.w, el.h, el.radius ?? 0);
+        } else {
+          ctx.rect(el.x, el.y, el.w, el.h);
+        }
+        ctx.clip();
+        if (el.filter) ctx.filter = el.filter;
+        drawCover(ctx, img, el.x, el.y, el.w, el.h, el.fit ?? "cover");
       } else {
-        const r = el.radius ?? 0;
-        if (r > 0) {
+        ctx.fillStyle = el.fill ?? "#e5e7eb";
+        if (el.type === "ellipse") {
           ctx.beginPath();
-          roundRect(ctx, el.x, el.y, el.w, el.h, r);
+          ctx.ellipse(el.x + el.w / 2, el.y + el.h / 2, el.w / 2, el.h / 2, 0, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.fillRect(el.x, el.y, el.w, el.h);
+          const r = el.radius ?? 0;
+          if (r > 0) {
+            ctx.beginPath();
+            roundRect(ctx, el.x, el.y, el.w, el.h, r);
+            ctx.fill();
+          } else {
+            ctx.fillRect(el.x, el.y, el.w, el.h);
+          }
         }
       }
+    } else {
+      ctx.fillStyle = el.fill ?? "#e5e7eb";
+      ctx.fillRect(el.x, el.y, el.w, el.h);
     }
     ctx.restore();
   }
