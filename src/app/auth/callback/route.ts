@@ -19,5 +19,27 @@ export async function GET(request: NextRequest) {
   }
 
   if (error) return NextResponse.redirect(new URL("/login?erro=convite", request.url));
+
+  // Utilizadores OAuth (Google) e de links (convite/registo/magic link) nunca
+  // passam pelo upsert do /registo — sem esta garantia ficavam sem linha em
+  // `profiles`, o gate do onboarding tratava-os sempre como novos e o
+  // "concluir onboarding" (um UPDATE) não tinha linha para actualizar.
+  // ignoreDuplicates: utilizadores existentes não são tocados.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) {
+    const meta = user.user_metadata ?? {};
+    const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+    await supabase.from("profiles").upsert(
+      {
+        id: user.id,
+        full_name: text(meta.full_name) ?? text(meta.name),
+        avatar_url: text(meta.avatar_url) ?? text(meta.picture),
+      },
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+  }
+
   return NextResponse.redirect(new URL(safeTarget, request.url));
 }
