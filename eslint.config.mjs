@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Edge Functions correm no Deno (fora do typecheck/lint da app).
+    "supabase/functions/**",
   ]),
 ]);
 
