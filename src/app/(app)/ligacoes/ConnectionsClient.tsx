@@ -84,7 +84,16 @@ export function ConnectionsClient({
     const meta = params.get("meta");
     if (meta === "connected") toast.push("Autorização concluída. As contas disponíveis foram ligadas.");
     else if (meta === "cancelled") toast.push("A ligação foi cancelada na Meta.", "error");
-    else if (meta === "error") toast.push("A Meta não concluiu a ligação. Verifica a configuração da app e tenta novamente.", "error");
+    else if (meta === "error") {
+      const reason = params.get("reason");
+      if (reason === "conta_pessoal") {
+        toast.push("Essa conta do Instagram ainda é pessoal. Muda-a para conta Profissional ou de Criador (Definições do Instagram) e tenta outra vez.", "error");
+      } else if (reason === "sem_contas_partilhadas") {
+        toast.push("Nenhuma conta Instagram foi partilhada na autorização. Escolhe a conta profissional a ligar e tenta outra vez.", "error");
+      } else {
+        toast.push("A Meta não concluiu a ligação. Verifica a configuração da app e tenta novamente.", "error");
+      }
+    }
     if (meta) window.history.replaceState({}, "", window.location.pathname);
     const frame = window.requestAnimationFrame(() => {
       if (initialStatus) {
@@ -99,10 +108,10 @@ export function ConnectionsClient({
     return () => window.cancelAnimationFrame(frame);
   }, [carregar, toast, initialStatus, userId]);
 
-  async function ligar() {
-    setBusy("oauth");
+  async function ligar(flow: "instagram" | "unified" = "unified") {
+    setBusy(flow === "instagram" ? "oauth-ig" : "oauth");
     try {
-      const url = await socialOAuthStart();
+      const url = await socialOAuthStart(flow);
       window.location.assign(url);
     } catch (err) {
       toast.push((err as Error).message, "error");
@@ -269,12 +278,28 @@ export function ConnectionsClient({
               <div className="space-y-2 rounded-xl border border-dashed border-border p-3">
                 <p className="text-[11px] font-extrabold uppercase tracking-widest text-ink-2">Ligação segura</p>
                 <p className="text-xs leading-relaxed text-ink-2">
-                  Autoriza a tua conta através da Meta. Não coles tokens nem palavras-passe nesta página.
+                  Autoriza directamente com o Instagram (recomendado — não precisa de conta
+                  Facebook) ou via conta Meta. Não coles tokens nem palavras-passe nesta página.
                 </p>
-                <Button size="sm" onClick={ligar} disabled={busy === "oauth" || !status?.oauth_configurado}>
-                  <IconLink width={13} height={13} />
-                  {busy === "oauth" ? "A encaminhar…" : `Ligar ${rede.label} com a Meta`}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => ligar("instagram")}
+                    disabled={busy !== null || !status?.oauth_configurado}
+                  >
+                    <IconLink width={13} height={13} />
+                    {busy === "oauth-ig" ? "A encaminhar…" : "Ligar com Instagram"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => ligar("unified")}
+                    disabled={busy !== null || !status?.oauth_configurado}
+                  >
+                    <IconLink width={13} height={13} />
+                    {busy === "oauth" ? "A encaminhar…" : "Ligar via conta Meta"}
+                  </Button>
+                </div>
                 {!status?.oauth_configurado && (
                   <p className="text-[11px] text-ink-2">A ligação ainda não está configurada pelo administrador.</p>
                 )}

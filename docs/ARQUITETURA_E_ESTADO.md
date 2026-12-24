@@ -879,3 +879,37 @@ Login em `meta-oauth`), sem sair do editor:
 - **Limite Meta**: contas com papel na app Meta publicam já; contas
   fora dos papéis exigem `instagram_content_publish` aprovada na
   revisão da app — o erro exacto aparece na publicação.
+
+## Login directo com Instagram (2026-12-24)
+
+O diálogo Unified Login passou a recusar **antes do consentimento**
+com "Facebook Login is currently unavailable for this app" (bloqueio
+do lado da app Meta — configuração `config_id` inválida/`None` ou app
+em Development sem papel para a conta usada). Diagnóstico: 6 estados
+criados e 0 callbacks em produção; `social_accounts` vazia.
+
+- **`meta-oauth` ganha dois fluxos** (coluna `flow` em
+  `meta_oauth_states`, migração `202612240005_instagram_login`):
+  - `instagram` (recomendado): Instagram Login API —
+    `instagram.com/oauth/authorize` (sem Facebook Login nem
+    `config_id`), troca em `api.instagram.com/oauth/access_token`,
+    token long-lived via `graph.instagram.com/access_token`
+    (`ig_exchange_token`, ~60 dias), perfil em `graph.instagram.com`
+    com rejeição de contas pessoais (`conta_pessoal`). Fica com
+    `scope='instagram_login'`. Requer no dashboard Meta o redirect
+    URI registado no produto Instagram ("API setup with Instagram
+    login").
+  - `unified`: comportamento anterior, intacto.
+- **Hosts Graph por conta**: `social-publish` e `social-import`
+  (`metricas`) usam `graph.instagram.com` quando
+  `scope='instagram_login'`, senão `graph.facebook.com/v27.0`
+  (mesmos endpoints de media/métricas).
+- **UI Ligações**: dois botões — "Ligar com Instagram" (primário) e
+  "Ligar via conta Meta" (Unified Login). Erros de callback com
+  motivo legível (`conta_pessoal`, `sem_contas_partilhadas`).
+- As três funções passaram a estar **versionadas no repo**
+  (`supabase/functions/meta-oauth|social-import|social-publish`);
+  em staging só existia a `social-publish` (+ tabela
+  `meta_oauth_states` criada à parte). Validação staging: start sem
+  JWT → 401; callback com estado inventado → 303
+  `reason=estado_expirado`.

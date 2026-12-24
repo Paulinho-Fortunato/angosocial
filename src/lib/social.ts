@@ -10,6 +10,8 @@ import { createClient } from "@/lib/supabase/client";
 export type SocialConta = {
   id: string;
   platform: "instagram" | "facebook";
+  /** 'instagram_login' (login directo) ou 'unified_login' (via Meta). */
+  scope?: string | null;
   account_id: string;
   username: string | null;
   page_name: string | null;
@@ -98,7 +100,7 @@ export const socialStatus = () => call<SocialStatus>({ action: "status" });
 
 export const socialPublico = (url: string) => call<PublicRead>({ action: "publico", url });
 
-export async function socialOAuthStart() {
+export async function socialOAuthStart(flow: "instagram" | "unified" = "unified") {
   const supabase = createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error("Sessão expirada. Entra outra vez.");
@@ -109,7 +111,7 @@ export async function socialOAuthStart() {
       apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
       "Content-Type": "application/json",
     },
-    body: "{}",
+    body: JSON.stringify({ flow }),
     cache: "no-store",
   });
   const data = await response.json().catch(() => ({}));
