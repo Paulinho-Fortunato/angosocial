@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Pesquisa de fotografias gratuitas para o editor, com cadeia de fontes:
@@ -173,8 +174,19 @@ async function fromWikimedia(q: string, page: number): Promise<Outcome | null> {
 
 /* ————— Endpoint ————— */
 export async function GET(req: Request) {
+  // Só utilizadores com sessão (a pesquisa vive dentro do editor):
+  // sem isto, qualquer pessoa podia usar esta rota para gastar as
+  // quotas dos fornecedores a partir do nosso domínio.
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
   const { searchParams } = new URL(req.url);
-  const q = (searchParams.get("q") ?? "").trim();
+  const q = (searchParams.get("q") ?? "").trim().slice(0, 120);
   const pageRaw = Number.parseInt(searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(pageRaw) ? Math.min(10, Math.max(1, pageRaw)) : 1;
   if (!q) {
