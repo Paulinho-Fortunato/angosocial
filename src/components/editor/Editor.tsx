@@ -224,7 +224,12 @@ function getServerAutosaveSnapshot() {
   return true;
 }
 
-export function Editor({ post }: { post: Post }) {
+export function Editor({ post, templateId }: { post: Post; templateId?: string }) {
+  // Modo template (admin): o "post" é um documento sintético construído a
+  // partir do template e guardar escreve na tabela `templates` via API
+  // admin — nunca numa linha de `posts`.
+  const isTemplateMode = Boolean(templateId);
+  const exitPath = isTemplateMode ? "/admin" : "/conteudos";
   const router = useRouter();
   const toast = useToast();
   const supabase = useMemo(() => createClient(), []);
@@ -556,6 +561,29 @@ export function Editor({ post }: { post: Post }) {
   const saveNow = useCallback(async (): Promise<boolean> => {
     const sequence = ++saveSequence.current;
     setSaveState("saving");
+    if (isTemplateMode && templateId) {
+      const res = await fetch("/api/admin/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update-design",
+          id: templateId,
+          name: title,
+          format: post.format,
+          width: post.width,
+          height: post.height,
+          data: {
+            ...allPages[0],
+            version: 1,
+            pages: allPages.map((p) => ({ ...p, version: 1 })),
+          },
+        }),
+      }).catch(() => null);
+      if (sequence !== saveSequence.current) return false;
+      const ok = Boolean(res?.ok);
+      setSaveState(ok ? "saved" : "error");
+      return ok;
+    }
     const { error } = await supabase
       .from("posts")
       .update({
@@ -575,7 +603,7 @@ export function Editor({ post }: { post: Post }) {
     if (sequence !== saveSequence.current) return false;
     setSaveState(error ? "error" : "saved");
     return !error;
-  }, [allPages, title, caption, hashtags, alt, firstComment, link, post.id, supabase]);
+  }, [allPages, title, caption, hashtags, alt, firstComment, link, post.id, post.format, post.width, post.height, isTemplateMode, templateId, supabase]);
 
   // qualquer alteração marca "por guardar" (e invalida saves em curso);
   // quem guarda a seguir é o temporizador automático ou o botão Guardar
@@ -627,14 +655,14 @@ export function Editor({ post }: { post: Post }) {
       setLeaveOpen(true);
       return;
     }
-    router.push("/conteudos");
+    router.push(exitPath);
   }
 
   async function saveAndLeave() {
     const ok = await saveNow();
     if (ok) {
       setLeaveOpen(false);
-      router.push("/conteudos");
+      router.push(exitPath);
     } else {
       toast.push("Não foi possível guardar. Continua a editar e tenta outra vez.", "error");
     }
@@ -1526,7 +1554,9 @@ export function Editor({ post }: { post: Post }) {
   // menu "Mais" (com etiquetas, para não depender de tooltip)
   const PRIMARY_TOOL_KEYS = ["select", "text", "image", "shapes", "graphics", "logo", "bg"];
   const primaryTools = tools.filter((t) => PRIMARY_TOOL_KEYS.includes(t.key));
-  const secondaryTools = tools.filter((t) => !PRIMARY_TOOL_KEYS.includes(t.key));
+  const secondaryTools = tools.filter(
+    (t) => !PRIMARY_TOOL_KEYS.includes(t.key) && !(isTemplateMode && t.key === "caption")
+  );
 
   async function createQr() {
     const text = qrText.trim();
@@ -1570,16 +1600,21 @@ export function Editor({ post }: { post: Post }) {
         <button
           onClick={tryLeave}
           className="w-9 h-9 shrink-0 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
-          aria-label="Voltar aos conteúdos"
+          aria-label={isTemplateMode ? "Voltar ao painel do site" : "Voltar aos conteúdos"}
         >
           <IconX width={16} height={16} />
         </button>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          aria-label="Nome da publicação"
+          aria-label={isTemplateMode ? "Nome do template" : "Nome da publicação"}
           className="font-bold text-sm bg-transparent outline-none border-b border-transparent focus:border-primary min-w-0 flex-1 max-w-[240px] py-1"
         />
+        {isTemplateMode && (
+          <span className="hidden sm:inline-flex shrink-0 items-center rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-primary">
+            Template do catálogo
+          </span>
+        )}
         <span
           className={cn(
             "text-xs font-semibold hidden md:inline",
@@ -1654,9 +1689,11 @@ export function Editor({ post }: { post: Post }) {
             perdia contra o `inline-flex` interno e ambos apareciam
             no telemóvel, estourando o cabeçalho. O span não tem
             display base concorrente, por isso esconde mesmo. */}
-        <span className="hidden shrink-0 lg:inline-flex">
-          <Stamp status={status} key={status} className="stamp-settle" />
-        </span>
+        {!isTemplateMode && (
+          <span className="hidden shrink-0 lg:inline-flex">
+            <Stamp status={status} key={status} className="stamp-settle" />
+          </span>
+        )}
 
         <span className="hidden shrink-0 md:inline-flex">
           <Button size="sm" variant="secondary" onClick={() => { setPreviewIdx(pageIndex); setPreviewOpen(true); }}>
@@ -2078,7 +2115,8 @@ export function Editor({ post }: { post: Post }) {
               [
                 ["props", "Propriedades"],
                 ["layers", "Camadas"],
-                ["caption", "Legenda"],
+                // templates do catálogo não têm legenda/estado de publicação
+                ...(isTemplateMode ? [] : [["caption", "Legenda"] as const]),
               ] as const
             ).map(([k, label]) => (
               <button
@@ -2685,7 +2723,7 @@ export function Editor({ post }: { post: Post }) {
               <button
                 onClick={() => {
                   setLeaveOpen(false);
-                  router.push("/conteudos");
+                  router.push(exitPath);
                 }}
                 className="rounded-lg px-3 py-2 text-sm font-bold text-bad hover:bg-bad/10"
               >
