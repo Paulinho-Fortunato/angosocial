@@ -8,6 +8,9 @@ const PLANS = new Set(["free", "pro", "team"]);
  * no servidor com service-role):
  * - set-plan: activa/remove plano pago (profiles.plan + subscriptions)
  * - set-role: concede/remove papel admin (nunca remove o próprio)
+ * - update-profile: corrige nome/área do perfil
+ * - confirm-email: marca o email como confirmado (apoio a contas bloqueadas)
+ * - recovery-link: gera link de recuperação de palavra-passe para partilhar
  * - delete-user: apaga perfil + conta Auth (nunca a própria conta)
  */
 export async function POST(request: Request) {
@@ -20,6 +23,8 @@ export async function POST(request: Request) {
     userId?: unknown;
     plan?: unknown;
     role?: unknown;
+    fullName?: unknown;
+    sector?: unknown;
   } | null;
   const userId = body?.userId;
   if (!isUuid(userId)) {
@@ -72,6 +77,56 @@ export async function POST(request: Request) {
     const { error } = await admin.from("profiles").update({ role }).eq("id", userId);
     if (error) return NextResponse.json({ error: "Não foi possível actualizar o papel." }, { status: 500 });
     return NextResponse.json({ ok: true });
+  }
+
+  if (body?.action === "update-profile") {
+    const patch: Record<string, unknown> = {};
+    if (typeof body.fullName === "string") {
+      patch.full_name = body.fullName.trim().slice(0, 120) || null;
+    }
+    if (typeof body.sector === "string") {
+      patch.business_sector = body.sector.trim().slice(0, 80) || null;
+    }
+    if (!Object.keys(patch).length) {
+      return NextResponse.json({ error: "Nada para actualizar." }, { status: 400 });
+    }
+    const { error } = await admin.from("profiles").update(patch).eq("id", userId);
+    if (!error) return NextResponse.json({ ok: true });
+    // ambientes sem a coluna de área (migração por aplicar): guardar só o nome
+    if ("business_sector" in patch) {
+      const { full_name, ...rest } = patch;
+      void rest;
+      const retry = await admin.from("profiles").update({ full_name }).eq("id", userId);
+      if (!retry.error) {
+        return NextResponse.json({ ok: true, partial: true });
+      }
+    }
+    return NextResponse.json({ error: "Não foi possível actualizar o perfil." }, { status: 500 });
+  }
+
+  if (body?.action === "confirm-email") {
+    const { error } = await admin.auth.admin.updateUserById(userId, { email_confirm: true });
+    if (error) {
+      return NextResponse.json({ error: "Não foi possível confirmar o email." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body?.action === "recovery-link") {
+    const { data: target, error: getErr } = await admin.auth.admin.getUserById(userId);
+    const email = target?.user?.email;
+    if (getErr || !email) {
+      return NextResponse.json({ error: "Utilizador sem email associado." }, { status: 404 });
+    }
+    const { data: generated, error: genErr } = await admin.auth.admin.generateLink({
+      type: "recovery",
+      email,
+    });
+    const link = generated?.properties?.action_link;
+    if (genErr || !link) {
+      return NextResponse.json({ error: "Não foi possível gerar o link de recuperação." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, link, email });
   }
 
   if (body?.action === "delete-user") {

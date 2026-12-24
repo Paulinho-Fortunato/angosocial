@@ -666,3 +666,42 @@ O autoguardado era obrigatório e contínuo. Agora:
   ganha `role`; proxy protege `/admin`.
 - Validação: typecheck limpo, lint 0 erros, build OK com stub
   restaurado. Migração de sector aplicada só em staging.
+
+### Painel admin v2: editar templates do catálogo e gestão completa
+
+- Migração `202612240002` (user_sector) aplicada também em produção
+  (versão `20261224114803`) e conta do proprietário promovida a
+  `role='admin'` em produção.
+- **Editar desenho de templates apresentados aos utilizadores**:
+  botão "Editar desenho" em cada template abre
+  `/admin/templates/[id]` — o editor completo reutilizado com
+  `templateId` (guarda via `/api/admin/templates`, acção
+  `update-design`, com validação do documento e limite de tamanho;
+  sem separador de legenda/estado, sair volta ao `/admin`). A rota
+  repete a verificação `role='admin'` e lê o template com
+  service-role (inclui inactivos; badge "Oficial" quando owner nulo).
+- Templates no painel: pesquisa (nome/categoria/descrição/tags/
+  formato, sem acentos) + filtros activo/oculto e PRO/grátis +
+  ordenação; painel "Editar" por template com nome, categoria,
+  descrição, tags, **substituir desenho a partir de uma publicação**
+  (`replace-from-post`, com confirmação) e **duplicar** como cópia
+  inactiva (`duplicate`). `update-meta` passa a aceitar
+  descrição/tags.
+- Utilizadores: pesquisa por nome/email/código AS/UUID (com ou sem
+  hífens)/área/objectivo, filtros de plano (incl. Team e pagos),
+  papel, área (distinta real) e onboarding, ordenação (recentes,
+  antigos, nome, email, publicações) e contagem "X de Y".
+  Paginação Auth até 1000 contas (antes 200 cortava emails).
+  Linha expandível "Detalhes": UUID/código copiáveis, email
+  confirmado, último acesso, objectivo/redes, contagens de
+  publicações/marcas/projectos (paginadas por owner), edição de
+  nome/área, plano por select, confirmar email, link de
+  recuperação (`generateLink` recovery, só para o admin copiar) e
+  copiar email. Novas acções em `/api/admin/users`:
+  `update-profile` (com fallback se faltar a coluna de área),
+  `confirm-email`, `recovery-link`.
+- Estatísticas novas (novos 7/30 dias, onboarding pendente,
+  templates PRO/inactivos), navegação interna por âncoras, exportação
+  CSV da lista visível de utilizadores e secção "Actividade recente"
+  (registos, publicações editadas, templates) com atalhos.
+- Sem migração nova: tudo via colunas e APIs existentes.
