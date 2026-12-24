@@ -301,7 +301,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
   const [openMenu, setOpenMenu] = useState<null | "shapes" | "more">(null);
   /** Menu de atalho do elemento (pressionar e segurar / botão direito):
    * editar texto, cor, opacidade, duplicar, ordem e apagar. */
-  const [ctxMenu, setCtxMenu] = useState<null | { elId: string; x: number; y: number }>(null);
+  const [ctxMenu, setCtxMenu] = useState<null | { elId: string; x: number; y: number; sheet?: boolean }>(null);
   /** A sessão do menu empurra o histórico uma única vez (primeira alteração). */
   const ctxHistRef = useRef(false);
   const ctxSeqRef = useRef(0);
@@ -326,6 +326,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
   const userZoomedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
+  const fillImageRef = useRef<HTMLInputElement>(null);
   const saveSequence = useRef(0);
   const graphicSeqRef = useRef(0);
   const firstRun = useRef(true);
@@ -389,6 +390,18 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
   function resetZoomFit() {
     userZoomedRef.current = false;
     fitZoom();
+  }
+
+  /** Toque duplo no fundo do canvas (só toque): amplia; repetir volta ao ajuste. */
+  function onCanvasDoubleTap(e: React.MouseEvent) {
+    if (!window.matchMedia("(pointer: coarse)").matches) return;
+    if ((e.target as HTMLElement).closest("[data-el-id]")) return;
+    if (userZoomedRef.current) {
+      resetZoomFit();
+    } else {
+      userZoomedRef.current = true;
+      setZoom((z) => Math.min(2, Math.max(1.25, Math.round(z * 1.6 * 100) / 100)));
+    }
   }
 
   /** Abre/fecha um menu da toolbar posicionado junto ao botão:
@@ -903,6 +916,21 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
     reader.readAsDataURL(file);
   }
 
+  /** Preenchimento de uma forma (rect/elipse/linha) com imagem escolhida. */
+  function fillShapeWithImage(file: File) {
+    if (!sel) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast.push("Imagem demasiado grande (máx. 8 MB)", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      commitEl(sel, { fillImage: String(reader.result) });
+      toast.push("Forma preenchida com a imagem");
+    };
+    reader.readAsDataURL(file);
+  }
+
   /* ——— remover fundo (fundos lisos) ——— */
   async function removeBackground() {
     const el = selected;
@@ -996,6 +1024,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
       e.stopPropagation();
       setSel(el.id);
       setTab("props");
+      setPanelOpen(true);
       setMultiSel((prev) =>
         prev.includes(el.id) ? prev.filter((x) => x !== el.id) : [...prev, el.id],
       );
@@ -1083,9 +1112,11 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
       return { x, y, w, h };
     };
 
+    let gestureMoved = false;
     const onMove = (ev: PointerEvent) => {
       // menu aberto por pressionar durante este gesto: não mover mais
       if (suppressGestureRef.current) return;
+      if (Math.abs(ev.clientX - sx) > 8 || Math.abs(ev.clientY - sy) > 8) gestureMoved = true;
       const dx = Math.round((ev.clientX - sx) / scale);
       const dy = Math.round((ev.clientY - sy) / scale);
       if (mode === "move") {
@@ -1151,7 +1182,14 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
       }
     };
     const onUp = () => {
+      const wasSuppressed = suppressGestureRef.current;
       suppressGestureRef.current = false;
+      // toque simples (sem arrastar) no telemóvel: abre as Propriedades
+      // logo — sem isso o painel inferior fica recolhido e a selecção
+      // parece não ter opções. No desktop o painel está sempre visível.
+      if (!wasSuppressed && !gestureMoved && mode === "move" && e.pointerType === "touch") {
+        setPanelOpen(true);
+      }
       setSnapGuide({ x: null, y: null });
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -1175,10 +1213,17 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
     ctxHistRef.current = false;
     setSel(el.id);
     setTab("props");
+    // telemóvel: folha inferior com rolagem própria — as opções nunca
+    // ficam cortadas fora do ecrã; ecrãs maiores: menu junto ao toque,
+    // com altura reservada para o conteúdo completo
+    if (window.innerWidth < 640) {
+      setCtxMenu({ elId: el.id, x: 8, y: 8, sheet: true });
+      return;
+    }
     setCtxMenu({
       elId: el.id,
       x: Math.max(8, Math.min(clientX, window.innerWidth - 268)),
-      y: Math.max(8, Math.min(clientY, window.innerHeight - 340)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - 500)),
     });
   }
 
@@ -1285,7 +1330,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
     if (!ctxEl || ctxEl.type === "image") return;
     ctxTouch();
     if (ctxEl.type === "text") updateEl(ctxEl.id, { color: c });
-    else updateEl(ctxEl.id, { fill: c, ...(ctxEl.type === "graphic" ? { gradient: false } : {}) });
+    else updateEl(ctxEl.id, { fill: c, ...(ctxEl.type === "graphic" ? { gradient: false } : {}), ...(ctxEl.fillImage ? { fillImage: undefined } : {}) });
   }
 
   /* ——— agrupar / desagrupar elementos ——— */
@@ -1855,6 +1900,18 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
             hidden
             onChange={(e) => e.target.files?.[0] && replaceImage(e.target.files[0])}
           />
+          <input
+            ref={fillImageRef}
+            type="file"
+            accept="image/*"
+            hidden
+            aria-label="Imagem para preencher a forma"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) fillShapeWithImage(f);
+            }}
+          />
         </div>
 
         {/* canvas + páginas do carrossel */}
@@ -1945,6 +2002,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
               setOpenMenu(null);
               setCtxMenu(null);
             }}
+            onDoubleClick={onCanvasDoubleTap}
             onScroll={() => setCtxMenu(null)}
           >
           <div
@@ -2015,11 +2073,11 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
                           aria-label={hd.label}
                           title="Arrasta para redimensionar · Shift mantém a proporção"
                           onPointerDown={(e) => startGesture(e, el, `resize-${hd.c}`)}
-                          className={`absolute z-10 h-3.5 w-3.5 rounded-sm border-2 border-white bg-primary shadow ${hd.cur}`}
+                          className={`absolute z-10 h-7 w-7 sm:h-3.5 sm:w-3.5 rounded-md sm:rounded-sm border-2 border-white bg-primary shadow ${hd.cur}`}
                           style={{ ...hd.pos, transform: hd.tr, touchAction: "none" }}
                         />
                       ))}
-                      <span className="absolute -top-6 left-0 text-[10px] font-bold bg-primary text-white px-1.5 py-0.5 rounded tnum whitespace-nowrap">
+                      <span className="absolute top-1 left-1 sm:-top-6 sm:left-0 text-[10px] font-bold bg-primary text-white px-1.5 py-0.5 rounded tnum whitespace-nowrap">
                         {el.type === "text"
                           ? (el.text ?? "Texto").slice(0, 16)
                           : el.type === "image"
@@ -2063,11 +2121,11 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
                     aria-label={hd.label}
                     title="Arrasta para redimensionar o grupo · Shift mantém a proporção"
                     onPointerDown={(e) => startGesture(e, selected, `resize-${hd.c}`)}
-                    className={`pointer-events-auto absolute z-10 h-3.5 w-3.5 rounded-sm border-2 border-white bg-primary shadow ${hd.cur}`}
+                    className={`pointer-events-auto absolute z-10 h-7 w-7 sm:h-3.5 sm:w-3.5 rounded-md sm:rounded-sm border-2 border-white bg-primary shadow ${hd.cur}`}
                     style={{ ...hd.pos, transform: hd.tr, touchAction: "none" }}
                   />
                 ))}
-                <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white tnum">
+                <span className="absolute top-1 left-1 sm:-top-6 sm:left-0 whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white tnum">
                   {selected.groupId ? "Grupo" : "Selecção"} · {selEls.length} elementos · {Math.round(selBox.w)}×{Math.round(selBox.h)}
                 </span>
               </div>
@@ -2079,7 +2137,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
           <div className="flex absolute bottom-3 right-3 items-center gap-1 bg-surface border border-border rounded-full px-1.5 py-1 shadow-[var(--shadow-card)] z-20">
             <button
               onClick={resetZoomFit}
-              className="h-7 rounded-full px-2 text-[11px] font-bold text-ink-2 hover:bg-surface-2 hover:text-ink"
+              className="h-9 sm:h-7 rounded-full px-3 sm:px-2 text-[11px] font-bold text-ink-2 hover:bg-surface-2 hover:text-ink"
               aria-label="Ajustar zoom ao ecrã"
               title="Ajustar ao ecrã"
             >
@@ -2087,7 +2145,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
             </button>
             <button
               onClick={() => zoomBy(-0.15)}
-              className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+              className="h-9 w-9 sm:h-7 sm:w-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
               aria-label="Diminuir zoom"
             >
               −
@@ -2095,7 +2153,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
             <span className="tnum text-xs font-bold w-11 text-center">{Math.round(zoom * 100)}%</span>
             <button
               onClick={() => zoomBy(0.15)}
-              className="w-7 h-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
+              className="h-9 w-9 sm:h-7 sm:w-7 rounded-full hover:bg-surface-2 font-bold text-ink-2"
               aria-label="Aumentar zoom"
             >
               +
@@ -2183,6 +2241,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
                 onUngroup={ungroupSelection}
                 applyBrand={applyBrand}
                 onReplaceImage={() => replaceRef.current?.click()}
+                onFillImage={() => fillImageRef.current?.click()}
                 onRemoveBackground={removeBackground}
                 format={format}
               />
@@ -2553,8 +2612,13 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
           <div
             role="menu"
             aria-label="Opções rápidas do elemento"
-            className="absolute w-64 max-w-[calc(100vw-16px)] space-y-3 rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-lift)]"
-            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            className={cn(
+              "absolute space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-lift)]",
+              ctxMenu.sheet
+                ? "bottom-2 left-2 right-2 max-h-[62dvh] w-auto"
+                : "max-h-[calc(100dvh-16px)] w-64 max-w-[calc(100vw-16px)]",
+            )}
+            style={ctxMenu.sheet ? { left: 8, right: 8, bottom: 8 } : { left: ctxMenu.x, top: ctxMenu.y }}
             onPointerDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
           >
@@ -2647,7 +2711,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
                       ungroupSelection();
                       setCtxMenu(null);
                     }}
-                    className="flex h-8 w-full items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+                    className="flex h-10 sm:h-8 w-full items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
                   >
                     Desagrupar grupo
                   </button>
@@ -2657,7 +2721,7 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
                       groupSelection();
                       setCtxMenu(null);
                     }}
-                    className="flex h-8 w-full items-center justify-center rounded-lg border border-primary/50 bg-primary-soft text-xs font-bold text-primary transition hover:border-primary"
+                    className="flex h-10 sm:h-8 w-full items-center justify-center rounded-lg border border-primary/50 bg-primary-soft text-xs font-bold text-primary transition hover:border-primary"
                   >
                     Agrupar selecção ({effIds.length} elementos)
                   </button>
@@ -2668,25 +2732,25 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
             <div className="grid grid-cols-2 gap-1.5 border-t border-border pt-3">
               <button
                 onClick={ctxDuplicate}
-                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+                className="flex h-10 sm:h-8 items-center justify-center gap-1.5 rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
               >
                 <IconCopy width={13} height={13} /> Duplicar
               </button>
               <button
                 onClick={() => ctxReorder(-1)}
-                className="flex h-8 items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+                className="flex h-10 sm:h-8 items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
               >
                 Enviar trás
               </button>
               <button
                 onClick={() => ctxReorder(1)}
-                className="flex h-8 items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+                className="flex h-10 sm:h-8 items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
               >
                 Trazer frente
               </button>
               <button
                 onClick={ctxDelete}
-                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-bad/40 bg-bad/5 text-xs font-bold text-bad transition hover:bg-bad/10"
+                className="flex h-10 sm:h-8 items-center justify-center gap-1.5 rounded-lg border border-bad/40 bg-bad/5 text-xs font-bold text-bad transition hover:bg-bad/10"
               >
                 <IconTrash width={13} height={13} /> Apagar
               </button>
@@ -3192,6 +3256,7 @@ function PropsPanel({
   textOverflow,
   applyBrand,
   onReplaceImage,
+  onFillImage,
   onRemoveBackground,
   format,
   effCount,
@@ -3213,6 +3278,7 @@ function PropsPanel({
   textOverflow: boolean;
   applyBrand: () => void;
   onReplaceImage: () => void;
+  onFillImage: () => void;
   onRemoveBackground: () => void;
   format?: { label: string; w: number; h: number };
   effCount: number;
@@ -3615,8 +3681,69 @@ function PropsPanel({
       {(selected.type === "rect" || selected.type === "ellipse" || selected.type === "line" || selected.type === "graphic") && (
         <>
           <Field label="Cor de preenchimento">
-            <ColorRow colors={brandColors} value={selected.fill ?? "#4F46E5"} onChange={(c) => commitEl(selected.id, { fill: c, ...(selected.type === "graphic" ? { gradient: false } : {}) })} />
+            <ColorRow
+              colors={brandColors}
+              value={selected.fill ?? "#4F46E5"}
+              onChange={(c) =>
+                commitEl(selected.id, {
+                  fill: c,
+                  ...(selected.type === "graphic" ? { gradient: false } : {}),
+                  // escolher uma cor sólida volta a tapar a imagem da forma
+                  ...(selected.fillImage ? { fillImage: undefined } : {}),
+                })
+              }
+            />
           </Field>
+          {(selected.type === "rect" || selected.type === "ellipse" || selected.type === "line") && (
+            <Field label="Preencher com imagem">
+              {selected.fillImage ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={selected.fillImage} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold">Imagem aplicada à forma</p>
+                      <p className="text-[11px] text-ink-2">Recortada pelo contorno da forma (círculo, rectângulo…).</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Button size="sm" variant="secondary" className="flex-1" onClick={onFillImage}>
+                      Substituir imagem
+                    </Button>
+                    <button
+                      onClick={() => commitEl(selected.id, { fillImage: undefined })}
+                      className="h-9 rounded-lg border border-border px-3 text-xs font-bold text-ink-2 transition hover:text-bad"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5" role="group" aria-label="Ajuste da imagem de preenchimento">
+                    {(["cover", "contain"] as const).map((f) => (
+                      <button
+                        key={f}
+                        onClick={() => commitEl(selected.id, { fit: f })}
+                        className={cn(
+                          "h-8 flex-1 rounded-lg border text-[11px] font-bold",
+                          (selected.fit ?? "cover") === f
+                            ? "border-primary bg-primary-soft text-primary"
+                            : "border-border text-ink-2",
+                        )}
+                      >
+                        {f === "cover" ? "Preencher" : "Caber"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={onFillImage}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border text-xs font-bold text-ink-2 transition hover:border-primary hover:text-primary"
+                >
+                  <IconImage width={15} height={15} /> Preencher forma com imagem…
+                </button>
+              )}
+            </Field>
+          )}
           {selected.type === "rect" && (
             <Field label="Canto (raio)">
               <input

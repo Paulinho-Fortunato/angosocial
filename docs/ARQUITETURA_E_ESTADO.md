@@ -705,3 +705,46 @@ O autoguardado era obrigatório e contínuo. Agora:
   CSV da lista visível de utilizadores e secção "Actividade recente"
   (registos, publicações editadas, templates) com atalhos.
 - Sem migração nova: tudo via colunas e APIs existentes.
+
+### Capas no admin, editor mobile, formas com imagem e templates novos
+
+- **Capas dos templates no painel admin**: miniatura preguiçosa
+  (IntersectionObserver) por linha, via `GET /api/admin/templates/[id]`
+  (só `admin`; devolve só a 1ª página do desenho) renderizada com
+  `CanvasRenderer` na proporção real; tocar na capa abre o editor do
+  template. Sem carregar todos os documentos na página.
+- **Editor no telemóvel**:
+  - menu de opções rápidas (pressionar e segurar) abre como **folha
+    inferior rolável** em ecrãs <640px (nunca cortado); no desktop a
+    altura reservada passou a 500px e o menu rola se preciso;
+  - puxadores de redimensionar maiores no telemóvel (28px) e etiqueta
+    do elemento dentro da caixa em ecrãs pequenos (não cortada no topo);
+  - **toque simples** num elemento abre o painel de Propriedades
+    (antes ficava recolhido por omissão em <lg);
+  - **toque duplo no fundo** do canvas alterna zoom (ampliar/ajustar),
+    só em dispositivos de toque e fora dos elementos;
+  - botões da barra de zoom maiores no telemóvel; botões do menu de
+    opções com alvo de toque maior.
+- **Formas preenchidas com imagem**: novo campo opcional
+  `CanvasElement.fillImage` (+ `fit` cover/contain existente).
+  Nas Propriedades de rect/elipse/linha: "Preencher forma com
+  imagem…" (upload até 8 MB, data URL como as outras imagens),
+  pré-visualização, substituir/remover e Preencher/Caber; escolher
+  uma cor sólida volta a tapar a imagem. Renderizado em
+  `CanvasRenderer` (img recortada pela forma) e na exportação
+  (`export-image`: clip pelo traçado + `drawCover`), incluindo em
+  templates/PNG/JPG.
+- **Galeria de templates**: categorias de mercado criadas pelo admin
+  ganham filtro próprio (antes só as oficiais), filtro
+  Todos/Grátis/PRO com contagens, selo "Novo" (30 dias face ao mais
+  recente) e descrição do template no cartão.
+- **10 templates novos** na migração `202612240003_more_templates.sql`
+  (promo relâmpago, menu de restaurante, salão de beleza PRO, story
+  de lançamento, festa/evento PRO, serviços, testemunho 5 estrelas,
+  produto PRO, frase minimalista e carrossel "3 dicas" de 4 páginas;
+  4 PRO). Idempotente por nome+owner nulo; JSON validado e colunas
+  conferidas em produção (staging não tem a tabela `templates`, por
+  isso não foi lá aplicado). **Aplicação em produção pendente de
+  confirmação** — sem ela, os designs ficam na migração do repo.
+- Validação: typecheck limpo, lint 0 erros, build OK com stub
+  restaurado.

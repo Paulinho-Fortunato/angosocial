@@ -58,6 +58,7 @@ function TemplatesGrid() {
   const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState(params.get("categoria") ?? "");
+  const [priceFilter, setPriceFilter] = useState<"all" | "free" | "pro">("all");
   const [pending, startTransition] = useTransition();
   const [userId, setUserId] = useState<string | null>(null);
   const [sector, setSector] = useState<string | null>(null);
@@ -105,8 +106,28 @@ function TemplatesGrid() {
 
   const cats = useMemo(() => {
     const present = new Set(templates.map((t) => t.category));
-    return TEMPLATE_CATEGORIES.filter((c) => present.has(c));
+    // categorias oficiais primeiro; categorias de mercado criadas pelo
+    // admin (ex.: "Restaurantes", "Beleza") também ganham filtro próprio
+    const custom = [...present]
+      .filter((c) => !TEMPLATE_CATEGORIES.includes(c))
+      .sort((a, b) => a.localeCompare(b, "pt"));
+    return [...TEMPLATE_CATEGORIES.filter((c) => present.has(c)), ...custom];
   }, [templates]);
+
+  // "Novo": criado dentro dos 30 dias seguintes ao template mais recente
+  const latestCreatedTs = useMemo(
+    () =>
+      templates.reduce((max, t) => {
+        const ts = Date.parse(t.created_at ?? "");
+        return Number.isNaN(ts) ? max : Math.max(max, ts);
+      }, 0),
+    [templates],
+  );
+  function isNew(t: Template) {
+    if (!latestCreatedTs) return false;
+    const ts = Date.parse(t.created_at ?? "");
+    return !Number.isNaN(ts) && latestCreatedTs - ts < 30 * 86_400_000;
+  }
 
   const filtered = (() => {
     const tokens = norm(q)
@@ -115,7 +136,11 @@ function TemplatesGrid() {
       .map((w) => (w === "stories" ? "story" : w));
     const sectorKeys = sector ? (SECTOR_KEYWORDS[sector] ?? []) : [];
     const scored = templates
-      .filter((t) => !cat || t.category === cat)
+      .filter(
+        (t) =>
+          (!cat || t.category === cat) &&
+          (priceFilter === "all" || (priceFilter === "pro" ? t.premium : !t.premium)),
+      )
       .map((t) => {
         const hay = norm(`${t.name} ${t.category} ${(t.tags ?? []).join(" ")} ${canvasText(t)}`);
         const score = tokens.filter(
@@ -280,6 +305,38 @@ function TemplatesGrid() {
           </button>
         ))}
       </div>
+      <div className="flex flex-wrap items-center gap-2 -mt-2">
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-ink-2">Preço:</span>
+        {(
+          [
+            ["all", "Todos"],
+            ["free", "Grátis"],
+            ["pro", "PRO"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setPriceFilter(key)}
+            aria-pressed={priceFilter === key}
+            className={cn(
+              "px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap transition-colors",
+              priceFilter === key
+                ? "bg-primary text-white border-primary"
+                : "border-border bg-surface text-ink-2 hover:text-ink",
+            )}
+          >
+            {label}
+            <span className="tnum ml-1 opacity-70">
+              {key === "all" ? templates.length : key === "pro" ? templates.filter((t) => t.premium).length : templates.filter((t) => !t.premium).length}
+            </span>
+          </button>
+        ))}
+        {priceFilter !== "all" && (
+          <button onClick={() => setPriceFilter("all")} className="text-xs font-extrabold text-primary hover:underline">
+            Limpar
+          </button>
+        )}
+      </div>
       <p className="sm:hidden -mt-2 text-[11px] text-ink-2">Desliza para ver todas as categorias →</p>
 
       {loading && (
@@ -338,6 +395,7 @@ function TemplatesGrid() {
                 onClick={() => {
                   setQ("");
                   setCat("");
+                  setPriceFilter("all");
                 }}
               >
                 Limpar filtros
@@ -398,9 +456,17 @@ function TemplatesGrid() {
             </div>
             <div className="p-3.5 flex flex-col flex-1">
               <p className="text-sm font-bold leading-tight">{t.name}</p>
-              <p className="text-xs text-ink-2 mt-0.5">
-                {t.category} · {t.width}×{t.height}
+              <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-2 mt-0.5">
+                <span>{t.category} · {t.width}×{t.height}</span>
+                {isNew(t) && (
+                  <span className="rounded bg-primary-soft px-1 py-px text-[9px] font-extrabold uppercase tracking-wider text-primary">
+                    Novo
+                  </span>
+                )}
               </p>
+              {t.description && (
+                <p className="mt-1 line-clamp-2 text-xs leading-snug text-ink-2">{t.description}</p>
+              )}
               <div className="mt-3 pt-3 border-t border-border">
                 <Button
                   size="sm"

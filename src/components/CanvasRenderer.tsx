@@ -164,8 +164,31 @@ function Shape({
     );
   }
 
+  // imagem de preenchimento da forma (rect/elipse/linha): recortada pela
+  // forma, com a cor sólida por trás como base de recurso
+  const fillImg = el.fillImage ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={el.fillImage}
+      alt=""
+      loading={priority ? "eager" : "lazy"}
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        objectFit: el.fit ?? "cover",
+        filter: el.filter || undefined,
+      }}
+    />
+  ) : null;
+
   if (el.type === "ellipse") {
-    return <div style={{ ...base, background: el.fill ?? "#ccc", borderRadius: "50%" }} />;
+    return (
+      <div style={{ ...base, background: el.fill ?? "#ccc", borderRadius: "50%", overflow: el.fillImage ? "hidden" : undefined }}>
+        {fillImg}
+      </div>
+    );
   }
 
   if (el.type === "line") {
@@ -175,8 +198,11 @@ function Shape({
           ...base,
           height: cqw(Math.max(el.h, 2)),
           background: el.fill ?? "#ccc",
+          overflow: el.fillImage ? "hidden" : undefined,
         }}
-      />
+      >
+        {fillImg}
+      </div>
     );
   }
 
@@ -186,7 +212,10 @@ function Shape({
         ...base,
         background: el.fill ?? "#e5e7eb",
         borderRadius: el.radius ? cqw(el.radius) : undefined,
+        overflow: el.fillImage ? "hidden" : undefined,
       }}
-    />
+    >
+      {fillImg}
+    </div>
   );
 }
