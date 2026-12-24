@@ -486,3 +486,24 @@ O autoguardado era obrigatório e contínuo. Agora:
   réplica da lógica de pesquisa nos casos das personas
   (promoção roupa/sumo/story/stories/sem acento/sem resultado).
   Sem alterações a Supabase, dados ou fluxos de convite.
+
+### Sidebar agrupada + topbar (mesma ronda, PR #13)
+
+- Sidebar desktop e gaveta mobile passam a usar `NAV_GROUPS`
+  (Geral: Dashboard/Calendário/Meus conteúdos · Criar: Criar
+  publicação/Templates/Ferramentas/AngoSocial AI/Ideias/Imagem ·
+  Análise: Concorrentes/Ligações/Analytics · Espaço de trabalho:
+  Biblioteca/Projetos/Marcas · Conta: Equipa/Definições) — os 17
+  destinos mantêm-se; o título do grupo fica em destaque quando
+  contém a rota activa. Gaveta mobile ganha rodapé com Ajuda.
+- Topbar: fundo translúcido com blur (consistente com a homepage);
+  placeholder honesto "Pesquisar nos teus conteúdos…" (a pesquisa
+  vai a `/conteudos?q=`, que o PostsClient sincroniza — pesquisa
+  global de templates/projetos não existe ainda); atalho
+  **Ctrl/Cmd+K** foca o campo (dica "Ctrl+K" visível); selector de
+  marca visível desde `lg` e com a cor da marca **seleccionada**
+  (antes usava sempre a 1ª marca); botão de conta mostra o primeiro
+  nome em ecrãs largos; tooltips em notificações/ajuda; dropdown
+  de notificações limitado a `100vw-2rem`.
+- Validação: typecheck limpo (após corrigir `full_name` nullable),
+  lint 0 erros/214 warnings, build local com stub restaurado.

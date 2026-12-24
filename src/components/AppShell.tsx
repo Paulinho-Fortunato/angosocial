@@ -39,25 +39,109 @@ import type { Brand, Notification, Profile } from "@/lib/types";
 
 type NavItem = { href: string; label: string; icon: (p: { width?: number; height?: number; className?: string }) => React.ReactElement; soon?: boolean };
 
-const NAV: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: IconDashboard },
-  { href: "/criar", label: "Criar publicação", icon: IconPlus },
-  { href: "/templates", label: "Templates", icon: IconGrid },
-  { href: "/ferramentas", label: "Ferramentas", icon: IconSparkle },
-  { href: "/ai", label: "AngoSocial AI", icon: IconWand },
-  { href: "/ideias", label: "Ideias", icon: IconZap },
-  { href: "/imagem", label: "Imagem", icon: IconImage },
-  { href: "/concorrentes", label: "Concorrentes", icon: IconGlobe },
-  { href: "/ligacoes", label: "Ligações", icon: IconLink },
-  { href: "/conteudos", label: "Meus conteúdos", icon: IconLayers },
-  { href: "/calendario", label: "Calendário", icon: IconCalendar },
-  { href: "/marcas", label: "Marcas", icon: IconTag },
-  { href: "/ficheiros", label: "Biblioteca", icon: IconImages },
-  { href: "/projetos", label: "Projetos", icon: IconFolder },
-  { href: "/analytics", label: "Analytics", icon: IconChart },
-  { href: "/equipa", label: "Equipa", icon: IconUsers },
-  { href: "/definicoes", label: "Definições", icon: IconSettings },
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Geral",
+    items: [
+      { href: "/dashboard", label: "Dashboard", icon: IconDashboard },
+      { href: "/calendario", label: "Calendário", icon: IconCalendar },
+      { href: "/conteudos", label: "Meus conteúdos", icon: IconLayers },
+    ],
+  },
+  {
+    title: "Criar",
+    items: [
+      { href: "/criar", label: "Criar publicação", icon: IconPlus },
+      { href: "/templates", label: "Templates", icon: IconGrid },
+      { href: "/ferramentas", label: "Ferramentas", icon: IconSparkle },
+      { href: "/ai", label: "AngoSocial AI", icon: IconWand },
+      { href: "/ideias", label: "Ideias", icon: IconZap },
+      { href: "/imagem", label: "Imagem", icon: IconImage },
+    ],
+  },
+  {
+    title: "Análise",
+    items: [
+      { href: "/concorrentes", label: "Concorrentes", icon: IconGlobe },
+      { href: "/ligacoes", label: "Ligações", icon: IconLink },
+      { href: "/analytics", label: "Analytics", icon: IconChart },
+    ],
+  },
+  {
+    title: "Espaço de trabalho",
+    items: [
+      { href: "/ficheiros", label: "Biblioteca", icon: IconImages },
+      { href: "/projetos", label: "Projetos", icon: IconFolder },
+      { href: "/marcas", label: "Marcas", icon: IconTag },
+    ],
+  },
+  {
+    title: "Conta",
+    items: [
+      { href: "/equipa", label: "Equipa", icon: IconUsers },
+      { href: "/definicoes", label: "Definições", icon: IconSettings },
+    ],
+  },
 ];
+
+function NavGroups({
+  pathname,
+  onNavigate,
+  itemClass,
+}: {
+  pathname: string;
+  onNavigate: () => void;
+  itemClass: string;
+}) {
+  return (
+    <>
+      {NAV_GROUPS.map((group, gi) => {
+        const groupActive = group.items.some((i) => pathname.startsWith(i.href));
+        return (
+          <div key={group.title} className={gi === 0 ? "" : "mt-5"}>
+            <p
+              className={cn(
+                "px-3 pb-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em]",
+                groupActive ? "text-primary" : "text-ink-2/60"
+              )}
+            >
+              {group.title}
+            </p>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const active = pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.soon ? "#" : item.href}
+                    onClick={onNavigate}
+                    className={cn(
+                      "flex items-center gap-2.5 rounded-[10px] text-sm font-semibold transition-colors",
+                      itemClass,
+                      active
+                        ? "bg-primary-soft text-primary"
+                        : "text-ink-2 hover:text-ink hover:bg-surface-2",
+                      item.soon && "opacity-60"
+                    )}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <item.icon width={18} height={18} />
+                    <span className="flex-1">{item.label}</span>
+                    {item.soon && (
+                      <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-border text-ink-2">
+                        Breve
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
 
 const MOBILE_NAV: NavItem[] = [
   { href: "/dashboard", label: "Início", icon: IconDashboard },
@@ -88,6 +172,7 @@ export function AppShell({
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const notifRef = useRef<HTMLDivElement>(null);
   const acctRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -103,6 +188,18 @@ export function AppShell({
     }
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
+  }, []);
+
+  // Ctrl/Cmd+K foca a pesquisa do topo (atalho anunciado no campo).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   function toggleTheme() {
@@ -158,33 +255,12 @@ export function AppShell({
           <img src="/logo.svg" alt="" className="w-8 h-8" />
           AngoSocial
         </Link>
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">
-          {NAV.map((item) => {
-            const active = pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.soon ? "#" : item.href}
-                onClick={() => { setNotifOpen(false); setAcctOpen(false); }}
-                className={cn(
-                  "flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-sm font-semibold transition-colors",
-                  active
-                    ? "bg-primary-soft text-primary"
-                    : "text-ink-2 hover:text-ink hover:bg-surface-2",
-                  item.soon && "opacity-60"
-                )}
-                aria-current={active ? "page" : undefined}
-              >
-                <item.icon width={18} height={18} />
-                <span className="flex-1">{item.label}</span>
-                {item.soon && (
-                  <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-border text-ink-2">
-                    Breve
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto py-4 px-3">
+          <NavGroups
+            pathname={pathname}
+            onNavigate={() => { setNotifOpen(false); setAcctOpen(false); }}
+            itemClass="px-3 py-2"
+          />
         </nav>
         <div className="p-4 border-t border-border">
           <Link
@@ -199,7 +275,7 @@ export function AppShell({
       {/* ——— coluna principal ——— */}
       <div className="lg:pl-60">
         {/* topo */}
-        <header className="sticky top-0 z-30 h-16 bg-surface/95 border-b border-border flex items-center gap-3 px-4 lg:px-6 backdrop-blur-[2px]">
+        <header className="sticky top-0 z-30 h-16 bg-bg/85 border-b border-border/80 flex items-center gap-3 px-4 lg:px-6 backdrop-blur-md">
           <button
             className="lg:hidden w-9 h-9 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
             onClick={() => setDrawer(true)}
@@ -222,13 +298,14 @@ export function AppShell({
           >
             <IconSearch width={15} height={15} className="text-ink-2 shrink-0" />
             <input
+              ref={searchRef}
               name="q"
-              placeholder="Pesquisar conteúdos, templates, projetos…"
+              placeholder="Pesquisar nos teus conteúdos…"
               className="bg-transparent text-sm w-full outline-none placeholder:text-ink-2/70"
-              aria-label="Pesquisa global"
+              aria-label="Pesquisar nos teus conteúdos"
             />
-            <kbd className="text-[10px] font-bold text-ink-2 border border-border rounded px-1.5 py-0.5 bg-surface">
-              ⏎
+            <kbd className="hidden lg:block text-[10px] font-bold text-ink-2 border border-border rounded px-1.5 py-0.5 bg-surface tnum">
+              Ctrl+K
             </kbd>
           </form>
 
@@ -240,8 +317,8 @@ export function AppShell({
 
           {/* seletor de marca */}
           {brands.length > 0 && (
-            <label className="hidden xl:flex items-center gap-2 h-9 px-3 rounded-[10px] border border-border bg-bg text-sm font-semibold cursor-pointer">
-              <span className="w-4 h-4 rounded" style={{ background: brands[0].primary_color }} />
+            <label className="hidden lg:flex items-center gap-2 h-9 px-3 rounded-[10px] border border-border bg-bg text-sm font-semibold cursor-pointer">
+              <span className="w-4 h-4 rounded" style={{ background: (brands.find((b) => b.name === brand) ?? brands[0]).primary_color }} />
               <span className="sr-only">Marca ativa</span>
               <select
                 className="bg-transparent outline-none cursor-pointer"
@@ -260,6 +337,7 @@ export function AppShell({
             <button
               className="relative w-9 h-9 grid place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
               onClick={() => setNotifOpen((v) => !v)}
+              title="Notificações"
               aria-label={`Notificações${unread ? `, ${unread} por ler` : ""}`}
             >
               <IconBell />
@@ -268,7 +346,7 @@ export function AppShell({
               )}
             </button>
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-[330px] card p-1.5 shadow-[var(--shadow-card)] z-50">
+              <div className="absolute right-0 mt-2 w-[min(330px,calc(100vw-2rem))] card p-1.5 shadow-[var(--shadow-card)] z-50">
                 <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-ink-2">
                   Notificações
                 </p>
@@ -307,6 +385,7 @@ export function AppShell({
           <Link
             href="/ajuda"
             className="hidden sm:grid w-9 h-9 place-items-center rounded-lg hover:bg-surface-2 text-ink-2"
+            title="Ajuda"
             aria-label="Ajuda"
           >
             <IconHelp />
@@ -321,6 +400,9 @@ export function AppShell({
             >
               <span className="w-8 h-8 rounded-full bg-primary text-white grid place-items-center text-xs font-extrabold">
                 {initials(profile.full_name)}
+              </span>
+              <span className="hidden xl:block max-w-[120px] truncate text-sm font-semibold">
+                {(profile.full_name ?? "").split(" ")[0]}
               </span>
               <IconChevronDown width={14} height={14} className="text-ink-2" />
             </button>
@@ -374,24 +456,18 @@ export function AppShell({
                 <IconX />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">
-              {NAV.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.soon ? "#" : item.href}
-                  onClick={() => { setDrawer(false); setNotifOpen(false); setAcctOpen(false); }}
-                  className={cn(
-                    "flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-semibold",
-                    pathname.startsWith(item.href)
-                      ? "bg-primary-soft text-primary"
-                      : "text-ink-2 hover:bg-surface-2"
-                  )}
-                >
-                  <item.icon width={18} height={18} />
-                  {item.label}
-                </Link>
-              ))}
+            <nav className="flex-1 overflow-y-auto py-4 px-3">
+              <NavGroups
+                pathname={pathname}
+                onNavigate={() => { setDrawer(false); setNotifOpen(false); setAcctOpen(false); }}
+                itemClass="px-3 py-2.5"
+              />
             </nav>
+            <div className="p-4 border-t border-border">
+              <Link href="/ajuda" onClick={() => setDrawer(false)} className="flex items-center gap-2.5 text-sm font-semibold text-ink-2 hover:text-ink">
+                <IconHelp width={17} height={17} /> Ajuda
+              </Link>
+            </div>
           </div>
         </div>
       )}
