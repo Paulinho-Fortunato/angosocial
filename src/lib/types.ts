@@ -75,6 +75,9 @@ export interface CanvasElement {
   // gráfico com gradiente da marca activo (Instagram/Facebook); ao mudar
   // a cor manualmente nas Propriedades, volta a preenchimento sólido
   gradient?: boolean;
+  /** Grupo (agrupamento do editor): elementos com o mesmo groupId
+   * movem-se e redimensionam juntos. */
+  groupId?: string;
   // imagem
   src?: string;
   fit?: "cover" | "contain";
@@ -105,6 +108,8 @@ export interface Profile {
   avatar_url: string | null;
   plan: Plan;
   onboarding_done: boolean;
+  role: string;
+  business_sector?: string | null;
   created_at: string;
 }
 

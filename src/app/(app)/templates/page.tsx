@@ -27,6 +27,18 @@ function canvasText(t: Template) {
     .join(" ");
 }
 
+/** Palavras associadas a cada tipo de negócio do onboarding — usadas
+ * para ordenar os templates mais relevantes para a área do utilizador. */
+const SECTOR_KEYWORDS: Record<string, string[]> = {
+  "Loja ou comércio": ["loja", "comercio", "roupa", "produto", "promocao", "sale", "oferta", "desconto"],
+  "Restaurante ou café": ["restaurante", "cafe", "comida", "menu", "delivery", "sumo", "pizza", "hamburguer", "brunch"],
+  "Salão ou beleza": ["beleza", "salao", "cabelo", "unha", "makeup", "maquiagem", "spa", "barbearia"],
+  "Serviços profissionais": ["servico", "consultoria", "empresa", "profissional", "advocacia", "imobiliaria"],
+  "Criador de conteúdo": ["criador", "influencer", "perfil", "apresentacao", "story", "conteudo"],
+  "Agência de marketing": ["marketing", "agencia", "social media", "trafego", "branding"],
+  "Marca pessoal": ["marca pessoal", "perfil", "apresentacao", "autor", "mentor"],
+};
+
 function queuePendingTemplate(id: string) {
   try {
     sessionStorage.setItem(PENDING_KEY, id);
@@ -48,6 +60,7 @@ function TemplatesGrid() {
   const [cat, setCat] = useState(params.get("categoria") ?? "");
   const [pending, startTransition] = useTransition();
   const [userId, setUserId] = useState<string | null>(null);
+  const [sector, setSector] = useState<string | null>(null);
   const pendingHandled = useRef(false);
 
   useEffect(() => {
@@ -68,6 +81,22 @@ function TemplatesGrid() {
       setUserId(user?.id ?? null);
       setFavs(new Set((f ?? []).map((x) => x.template_id as string)));
       setLoading(false);
+      // Área do utilizador (onboarding) → relevância dos templates.
+      // select("*") tolera a coluna ainda não existir em produção.
+      if (user) {
+        const [{ data: prof }, { data: brandSector }] = await Promise.all([
+          supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+          supabase
+            .from("brands")
+            .select("sector")
+            .not("sector", "is", null)
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        if (!alive) return;
+        const fromProfile = (prof as { business_sector?: string | null } | null)?.business_sector;
+        setSector(fromProfile ?? (brandSector?.sector as string | null) ?? null);
+      }
     })();
     return () => {
       alive = false;
@@ -84,6 +113,7 @@ function TemplatesGrid() {
       .split(/\s+/)
       .filter(Boolean)
       .map((w) => (w === "stories" ? "story" : w));
+    const sectorKeys = sector ? (SECTOR_KEYWORDS[sector] ?? []) : [];
     const scored = templates
       .filter((t) => !cat || t.category === cat)
       .map((t) => {
@@ -91,12 +121,18 @@ function TemplatesGrid() {
         const score = tokens.filter(
           (tok) => hay.includes(tok) || hay.includes(tok.replace(/s$/, ""))
         ).length;
-        return { t, score };
+        const sectorScore =
+          sectorKeys.length && !tokens.length
+            ? sectorKeys.filter((k) => hay.includes(norm(k))).length
+            : 0;
+        return { t, score, sectorScore };
       })
       .filter((x) => !tokens.length || x.score > 0);
     // Com pesquisa: melhores correspondências primeiro — "promoção roupa"
     // encontra a promoção genérica em vez de devolver zero.
+    // Sem pesquisa: templates da área do utilizador primeiro.
     if (tokens.length) scored.sort((a, b) => b.score - a.score);
+    else if (sectorKeys.length) scored.sort((a, b) => b.sectorScore - a.sectorScore);
     return scored.map((x) => x.t);
   })();
 
@@ -203,6 +239,11 @@ function TemplatesGrid() {
           <p className="text-sm text-ink-2 mt-1 tnum">
             {loading ? "A carregar modelos…" : `${filtered.length} de ${templates.length} modelos editáveis`}
           </p>
+          {sector && !q && (
+            <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary">
+              <IconSparkle width={12} height={12} /> Ordenado para a tua área: {sector}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2 h-10 px-3.5 rounded-[10px] border border-border bg-surface w-full sm:w-72 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all">
           <IconSearch width={16} height={16} className="text-ink-2" />

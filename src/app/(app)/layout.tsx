@@ -48,6 +48,8 @@ export default async function AppLayout({
       null,
     plan: profileRes.data?.plan ?? "free",
     onboarding_done: profileRes.data?.onboarding_done ?? false,
+    role: profileRes.data?.role ?? "user",
+    business_sector: profileRes.data?.business_sector ?? null,
     created_at: profileRes.data?.created_at ?? "",
   };
 

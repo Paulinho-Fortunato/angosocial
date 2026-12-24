@@ -19,6 +19,13 @@ const MESES = [
   "dez",
 ];
 
+/** Código público do utilizador (ex.: AS-9F3C21AB) — derivado do UUID,
+ *  estável e único o suficiente para suporte/administração. */
+export function userCode(id: string): string {
+  const clean = id.replace(/[^a-f0-9]/gi, "").toUpperCase();
+  return `AS-${(clean.slice(0, 8) || "00000000").padEnd(8, "0")}`;
+}
+
 export function formatDate(iso: string | null | undefined) {
   if (!iso) return "—";
   const d = new Date(iso);
