@@ -98,7 +98,7 @@ export function PasswordInput({ className, ...props }: ComponentProps<typeof Inp
       <button
         type="button"
         onClick={() => setShow((v) => !v)}
-        aria-label={show ? "Ocultar palavra-passe" : "Mostrar palavra-passe"}
+        aria-label={show ? "Esconder texto" : "Ver texto"}
         aria-pressed={show}
         className="absolute right-1.5 top-7 grid h-8 w-9 place-items-center rounded-md text-ink-2 transition-colors hover:text-ink"
       >
