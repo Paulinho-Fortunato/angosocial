@@ -34,6 +34,9 @@ export default function RootLayout({
     <html lang="pt" className={archivo.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* fundo do tema logo no primeiro paint, antes de o CSS global
+            chegar (evita o flash branco em ligações lentas) */}
+        <style>{`html{background:#f7f8fc}html.dark{background:#12141a}`}</style>
         {/* fontes usadas nos templates — carregadas globalmente para as pré-visualizações */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />

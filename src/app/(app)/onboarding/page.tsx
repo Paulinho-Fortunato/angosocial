@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button, Input } from "@/components/ui";
 import { useToast } from "@/components/toast";
@@ -72,7 +71,6 @@ function Chip({
 }
 
 export default function OnboardingPage() {
-  const router = useRouter();
   const toast = useToast();
   const [step, setStep] = useState(1);
   const [negocio, setNegocio] = useState("");
@@ -100,13 +98,27 @@ export default function OnboardingPage() {
       return;
     }
 
+    // UPSERT (não UPDATE): quem entrou com Google pode não ter linha em
+    // `profiles`; um UPDATE afectaria 0 linhas sem erro e o gate voltava a
+    // mandar para o onboarding em cada login. Só tocar em onboarding_done
+    // para não apagar o nome guardado no registo.
     const { error: upErr } = await supabase
       .from("profiles")
-      .update({ onboarding_done: true })
-      .eq("id", user.id);
+      .upsert({ id: user.id, onboarding_done: true }, { onConflict: "id" });
     if (upErr) {
       setSaving(false);
       setError("Não foi possível guardar as definições.");
+      return;
+    }
+    // Confirmar que ficou mesmo guardado antes de sair daqui.
+    const { data: saved, error: checkErr } = await supabase
+      .from("profiles")
+      .select("onboarding_done")
+      .eq("id", user.id)
+      .single();
+    if (checkErr || !saved?.onboarding_done) {
+      setSaving(false);
+      setError("Não foi possível confirmar o registo. Tenta outra vez.");
       return;
     }
 
@@ -124,8 +136,9 @@ export default function OnboardingPage() {
       }
     }
 
-    router.push("/dashboard");
-    router.refresh();
+    // Navegação completa: evita cache do router com o layout antigo
+    // (onboarding_done=false) a devolver o utilizador ao assistente.
+    window.location.assign("/dashboard");
   }
 
   return (

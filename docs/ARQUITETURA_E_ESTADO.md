@@ -535,3 +535,30 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Validação: typecheck limpo, lint 0 erros/214 warnings, build
   local com stub restaurado (diff zero). Publicação única de todo o
   PR por instrução expressa do utilizador ("publicar tudo de uma vez").
+
+### Correcção: onboarding repetia para quem entrava com Google (+ ecrã branco)
+
+- Causa raiz (verificada na BD de produção): não existe trigger que crie a
+  linha em `profiles` para utilizadores OAuth — 2 dos 4 utilizadores de
+  `auth.users` não tinham perfil. O fim do onboarding fazia
+  `UPDATE profiles SET onboarding_done=true`, que afectava 0 linhas sem
+  erro, e o gate do layout voltava a mandar para `/onboarding` em cada
+  login.
+- `auth/callback`: após trocar o código/sessão, garante a linha em
+  `profiles` (upsert com `ignoreDuplicates`, com nome/avatar dos
+  metadados Google) — cobre OAuth, convites, confirmação de registo e
+  magic links; utilizadores existentes não são tocados.
+- Onboarding `finish()`: **upsert** de `onboarding_done` (só essa coluna,
+  para não apagar o nome do registo) + SELECT de confirmação antes de
+  sair; saída para `/dashboard` por navegação completa (sem cache do
+  router com o layout antigo).
+- Layout da app: o gate do onboarding resolve-se só com a consulta ao
+  perfil, antes de marcas/notificações — redirects mais rápidos em
+  ligações lentas. Metadados Google (`name`/`picture`) como fallback de
+  nome/avatar.
+- Anti-flash branco: cor de fundo do tema em `<style>` inline no
+  `<head>` (antes do CSS global) e novo `src/app/(app)/loading.tsx` com
+  logo + "A carregar a tua conta…".
+- Sem escritas na BD de produção nesta correcção (só SELECTs de
+  diagnóstico); utilizadores já afectados fazem o onboarding uma última
+  vez após o deploy.
