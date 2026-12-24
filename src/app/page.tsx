@@ -226,7 +226,9 @@ export default function LandingPage() {
 
         <Reveal delay={120}>
           {/* prova: o próprio editor */}
-          <div className="card overflow-hidden shadow-[var(--shadow-card)]">
+          <div className="relative">
+            <div aria-hidden className="absolute -inset-4 rounded-full bg-primary/15 blur-3xl" />
+            <div className="card relative overflow-hidden shadow-[var(--shadow-card)]">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-surface">
               <div className="flex items-center gap-2 text-xs font-semibold text-ink-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-accent" />
@@ -295,6 +297,7 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
+            </div>
           </div>
         </Reveal>
       </section>
@@ -303,7 +306,9 @@ export default function LandingPage() {
       <section className="border-y border-border bg-surface/60">
         <div className="mx-auto max-w-6xl px-5 py-16 md:py-24 grid lg:grid-cols-2 gap-10 lg:gap-14 items-center">
           <Reveal className="order-2 lg:order-1">
-            <div className="card p-6">
+            <div className="relative">
+              <div aria-hidden className="absolute -inset-4 rounded-full bg-accent/15 blur-3xl" />
+              <div className="card relative p-6 shadow-[var(--shadow-card)]">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-3">
                   <span className="w-10 h-10 rounded-lg bg-primary grid place-items-center text-white font-extrabold">
@@ -323,6 +328,7 @@ export default function LandingPage() {
               </div>
               <div className="rounded-xl overflow-hidden border border-border max-w-[300px]">
                 <CanvasRenderer doc={BRAND_POST} width={1080} height={1080} />
+              </div>
               </div>
             </div>
           </Reveal>
@@ -404,10 +410,13 @@ export default function LandingPage() {
                   <div
                     key={i}
                     className={`min-h-[68px] border-r border-b border-border p-1.5 last:border-r-0 ${
-                      inMonth ? "bg-surface" : "bg-surface-2/40 text-ink-2/40"
+                      inMonth ? "bg-surface" : "bg-surface-2/40 text-ink-2/40"}${day === 23 ? " ring-2 ring-inset ring-primary" : ""}
                     }`}
                   >
                     <span className="text-[11px] font-semibold">{inMonth ? day : ""}</span>
+                    {day === 23 && (
+                      <span className="ml-1 rounded bg-primary px-1 py-px align-middle text-[9px] font-extrabold text-white">Hoje</span>
+                    )}
                     {entries[day] && (
                       <div
                         className={`mt-1 text-[10px] font-bold rounded px-1 py-0.5 border truncate ${
@@ -493,6 +502,7 @@ export default function LandingPage() {
 
       {/* ——— footer ——— */}
       <footer className="border-t border-border bg-surface">
+        <div aria-hidden className="h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
         <div className="mx-auto max-w-6xl px-5 py-12 grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
             <div className="flex items-center gap-2.5 font-extrabold">

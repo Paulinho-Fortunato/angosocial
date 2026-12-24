@@ -507,3 +507,31 @@ O autoguardado era obrigatório e contínuo. Agora:
   de notificações limitado a `100vw-2rem`.
 - Validação: typecheck limpo (após corrigir `full_name` nullable),
   lint 0 erros/214 warnings, build local com stub restaurado.
+
+### Telas de auth redesenhadas + Google (Supabase OAuth) + demo renovado
+
+- Novo `AuthLayout` (formulário + painel de marca com o template de
+  demonstração real emoldurado, chip "Grátis" e checklist) usado por
+  login, registo, recuperar e redefinir; erros em alerta estilizado.
+  `PasswordInput` (AuthExtras) com mostrar/ocultar palavra-passe
+  (novo `IconEyeOff`) nos 4 ecrãs aplicáveis.
+- **GoogleButton** via Supabase: `signInWithOAuth({provider:"google",
+  redirectTo: "<origin>/auth/callback?next=/dashboard"})` — o
+  callback existente troca o código por sessão; utilizadores novos
+  passam pelo gate de onboarding. **Activação (dashboard, fora do
+  código):** Supabase → Authentication → Providers → Google (Client
+  ID/Secret de um projecto Google Cloud) e Redirect URLs com
+  `https://angosocial.vercel.app/auth/callback` + wildcard de
+  previews. Até lá, o botão mostra erro na página e o login por
+  email não é afectado. Login com Apple não foi adicionado.
+- Template de demonstração (`landing-data.ts`): HERO_POST e
+  BRAND_POST redesenhados com eyebrow da marca, divisor coral,
+  brilhos decorativos (elipses com opacidade), chávena reposicionada
+  e rodapé informativo ("Aberto todos os dias · 7h–19h" no hero).
+  Verificado por render resvg aproximado (fontes diferem do Archivo).
+- Homepage: brilho suave atrás das provas do editor e do Brand Kit,
+  calendário com o dia actual destacado ("Hoje" em 23 Dez 2026) e
+  linha de gradiente no topo do footer.
+- Validação: typecheck limpo, lint 0 erros/214 warnings, build
+  local com stub restaurado (diff zero). Publicação única de todo o
+  PR por instrução expressa do utilizador ("publicar tudo de uma vez").
