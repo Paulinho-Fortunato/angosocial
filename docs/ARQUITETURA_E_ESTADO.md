@@ -744,7 +744,24 @@ O autoguardado era obrigatório e contínuo. Agora:
   produto PRO, frase minimalista e carrossel "3 dicas" de 4 páginas;
   4 PRO). Idempotente por nome+owner nulo; JSON validado e colunas
   conferidas em produção (staging não tem a tabela `templates`, por
-  isso não foi lá aplicado). **Aplicação em produção pendente de
-  confirmação** — sem ela, os designs ficam na migração do repo.
+  isso não foi lá aplicado). **Aplicada em produção** em 2026-12-24 com
+  confirmação explícita (migração `more_templates`
+  v`20261224133223`): catálogo 25 → **35 templates, 4 PRO**, carrossel
+  com 4 páginas verificado.
 - Validação: typecheck limpo, lint 0 erros, build OK com stub
   restaurado.
+
+### Painel de notificações cortado no telemóvel (correcção)
+
+- O dropdown de notificações era `absolute right-0 w-[min(330px,…)]`
+  ancorado ao botão do sino — que **não** está na extremidade direita
+  do ecrã (tem o avatar da conta à direita). Em telemóveis estreitos
+  os 330px estendiam-se para fora à esquerda e o texto aparecia
+  cortado ("NOTIFICAÇÕES" → "CAÇÕES").
+- Correcção em `AppShell.tsx`: em ecrãs <640px o painel é agora
+  `fixed inset-x-4 top-[4.5rem]` (largura do ecrã com margens de
+  16px, logo abaixo do topo), com lista rolável interna
+  (`max-h-[100dvh-6rem]`, título e "Marcar todas como lidas" fixos).
+  Em ≥640px mantém o dropdown absoluto à direita do sino
+  (`w-[min(340px,…)]`, `max-h-[70dvh]`). O menu da conta ganhou o
+  mesmo limite `w-[min(15rem,100vw-2rem)]` + rolagem por segurança.
