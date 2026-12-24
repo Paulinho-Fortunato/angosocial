@@ -9,7 +9,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/toast";
 import { STATUS_META, cn } from "@/lib/utils";
 import type { CanvasDoc } from "@/lib/types";
-import { IconClock, IconGrid, IconLayers, IconList, IconSearch, IconTrash } from "@/components/icons";
+import { IconClock, IconGrid, IconLayers, IconList, IconSearch, IconSend, IconTrash } from "@/components/icons";
+import { publishPostNow } from "@/lib/publish";
 
 type PostRow = {
   id: string;
@@ -25,6 +26,10 @@ type PostRow = {
   caption: string | null;
   hashtags: string | null;
   alt_text: string | null;
+  width: number;
+  height: number;
+  publish_error: string | null;
+  published_at: string | null;
   brands: { name: string } | null;
   projects: { name: string } | null;
 };
@@ -45,6 +50,7 @@ export function PostsClient({
   const toast = useToast();
   const supabase = useMemo(() => createClient(), []);
   const params = useSearchParams();
+  const [publishingId, setPublishingId] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -64,6 +70,24 @@ export function PostsClient({
     }
     setDeletedIds((v) => new Set(v).add(id));
     toast.push("Publicação apagada");
+  }
+
+  /** Publica já no Instagram: renderiza as páginas guardadas, guarda as
+   *  imagens públicas e pede a publicação (token só no servidor). */
+  async function publishPost(p: PostRow) {
+    if (publishingId) return;
+    setPublishingId(p.id);
+    try {
+      toast.push("A preparar e publicar no Instagram…");
+      await publishPostNow(p);
+      toast.push("Publicado no Instagram ✓");
+      router.refresh();
+    } catch (err) {
+      toast.push((err as Error).message, "error");
+      router.refresh();
+    } finally {
+      setPublishingId(null);
+    }
   }
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("todos");
 
@@ -208,6 +232,17 @@ export function PostsClient({
                       </button>
                     </>
                   ) : (
+                    <>
+                    <button
+                      type="button"
+                      disabled={publishingId === p.id}
+                      aria-label={`Publicar ${p.title || "publicação"} no Instagram`}
+                      title="Publicar no Instagram"
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); void publishPost(p); }}
+                      className="grid h-8 w-8 place-items-center rounded-lg bg-surface/90 text-ink-2 shadow ring-1 ring-border transition hover:text-primary disabled:opacity-60"
+                    >
+                      <IconSend size={14} className={publishingId === p.id ? "animate-pulse" : undefined} />
+                    </button>
                     <button
                       type="button"
                       aria-label={`Apagar ${p.title || "publicação"}`}
@@ -217,6 +252,7 @@ export function PostsClient({
                     >
                       <IconTrash size={14} />
                     </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -257,7 +293,14 @@ export function PostsClient({
                   onClick={() => router.push(`/editor/${p.id}`)}
                   className="cursor-pointer border-b border-border/60 transition last:border-0 hover:bg-[var(--surface-2)]"
                 >
-                  <td className="px-4 py-3 font-semibold">{p.title || "Sem título"}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {p.title || "Sem título"}
+                    {p.publish_error && (
+                      <span className="block max-w-[260px] truncate text-[11px] font-semibold text-bad" title={p.publish_error}>
+                        Publicação falhou: {p.publish_error}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">{p.brands?.name ?? "—"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{p.projects?.name ?? "—"}</td>
                   <td className="px-4 py-3"><Stamp kind={p.status} small /></td>
@@ -286,15 +329,27 @@ export function PostsClient({
                         </button>
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        aria-label={`Apagar ${p.title || "publicação"}`}
-                        title="Apagar publicação"
-                        onClick={() => setConfirmId(p.id)}
-                        className="inline-grid h-8 w-8 place-items-center rounded-lg text-ink-2 transition hover:bg-bad/10 hover:text-bad"
-                      >
-                        <IconTrash size={15} />
-                      </button>
+                      <span className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={publishingId === p.id}
+                          aria-label={`Publicar ${p.title || "publicação"} no Instagram`}
+                          title="Publicar no Instagram"
+                          onClick={() => void publishPost(p)}
+                          className="inline-grid h-8 w-8 place-items-center rounded-lg text-ink-2 transition hover:bg-primary/10 hover:text-primary disabled:opacity-60"
+                        >
+                          <IconSend size={15} className={publishingId === p.id ? "animate-pulse" : undefined} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Apagar ${p.title || "publicação"}`}
+                          title="Apagar publicação"
+                          onClick={() => setConfirmId(p.id)}
+                          className="inline-grid h-8 w-8 place-items-center rounded-lg text-ink-2 transition hover:bg-bad/10 hover:text-bad"
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </span>
                     )}
                   </td>
                 </tr>

@@ -10,7 +10,7 @@ export default async function ContenudosPage() {
   const [{ data: posts }, { data: brands }, { data: projects }] = await Promise.all([
     supabase
       .from("posts")
-      .select("id, title, format, status, canvas, pages, scheduled_at, created_at, updated_at, brand_id, project_id, caption, hashtags, alt_text, brands(name), projects(name)")
+      .select("id, title, format, width, height, status, canvas, pages, scheduled_at, created_at, updated_at, brand_id, project_id, caption, hashtags, alt_text, publish_error, published_at, brands(name), projects(name)")
       .order("updated_at", { ascending: false })
       .limit(50),
     supabase.from("brands").select("id, name, primary_color").order("name"),

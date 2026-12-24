@@ -19,7 +19,9 @@ import {
   ResizePanel,
 } from "@/components/editor/tools";
 import QRCode from "qrcode";
-import { cn, FORMATS, STATUS_META } from "@/lib/utils";
+import { cn, formatDateTime, FORMATS, STATUS_META } from "@/lib/utils";
+import { savePostMedia, uploadPostMedia } from "@/lib/publish";
+import { socialPublicar } from "@/lib/social";
 import type { Brand, CanvasDoc, CanvasElement, Post, PostStatus } from "@/lib/types";
 import {
   IconChevronDown,
@@ -37,6 +39,7 @@ import {
   IconPalette,
   IconRedo,
   IconSearch,
+  IconSend,
   IconSquare,
   IconSparkle,
   IconStar,
@@ -276,6 +279,49 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
   const [link, setLink] = useState(post.link ?? "");
   const [status, setStatus] = useState<PostStatus>(post.status);
   const [scheduled, setScheduled] = useState(toLocalInput(post.scheduled_at));
+  // publicação automática no Instagram (tab Legenda)
+  const [igAccount, setIgAccount] = useState<{
+    id: string;
+    username: string | null;
+    token_expires_at: string | null;
+  } | null>(null);
+  const [igLoaded, setIgLoaded] = useState(false);
+  const [igTokenExpired, setIgTokenExpired] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [schedulingAuto, setSchedulingAuto] = useState(false);
+  const [publishedAt, setPublishedAt] = useState<string | null>(post.published_at ?? null);
+  const [publishedMediaId, setPublishedMediaId] = useState<string | null>(
+    post.published_media_id ?? null
+  );
+  const [publishError, setPublishError] = useState<string | null>(post.publish_error ?? null);
+
+  useEffect(() => {
+    if (isTemplateMode) return;
+    let alive = true;
+    (async () => {
+      const { data } = await supabase
+        .from("social_accounts")
+        .select("id, username, token_expires_at")
+        .eq("platform", "instagram")
+        .eq("status", "ligado")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!alive) return;
+      setIgAccount(data ?? null);
+      setIgTokenExpired(
+        Boolean(
+          data?.token_expires_at &&
+            new Date(data.token_expires_at).getTime() <
+              Date.now()
+        )
+      );
+      setIgLoaded(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [supabase, isTemplateMode]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewIdx, setPreviewIdx] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
@@ -714,6 +760,79 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
       .update({ scheduled_at: value ? new Date(value).toISOString() : null })
       .eq("id", post.id);
     toast.push(value ? "Data de publicação guardada" : "Agendamento removido");
+  }
+
+  const publishBusy = publishing || schedulingAuto;
+
+  /** Renderiza as páginas actuais, guarda as imagens públicas e a
+   *  legenda/hashtags na BD (a função de publicação lê daí). */
+  async function preparePublishMedia(): Promise<void> {
+    await saveNow();
+    const urls = await uploadPostMedia({
+      id: post.id,
+      width: post.width,
+      height: post.height,
+      pages: allPages,
+    });
+    await savePostMedia(post.id, urls);
+    setPublishError(null);
+  }
+
+  async function publishInstagramNow() {
+    if (!igAccount || igTokenExpired || publishBusy || isTemplateMode) return;
+    setPublishing(true);
+    try {
+      toast.push("A preparar e publicar no Instagram…");
+      await preparePublishMedia();
+      const res = await socialPublicar(post.id);
+      setStatus("publicada");
+      setPublishedAt(new Date().toISOString());
+      if (res.media_id) setPublishedMediaId(res.media_id);
+      toast.push(
+        res.permalink
+          ? "Publicado no Instagram ✓"
+          : "Publicado no Instagram ✓"
+      );
+    } catch (err) {
+      const msg = (err as Error).message;
+      setPublishError(msg);
+      toast.push(msg, "error");
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function scheduleAutoPublish() {
+    if (!igAccount || igTokenExpired || publishBusy || isTemplateMode) return;
+    const when = scheduled ? new Date(scheduled) : null;
+    if (!when || Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      toast.push("Escolhe primeiro uma data e hora futuras acima.", "error");
+      return;
+    }
+    setSchedulingAuto(true);
+    try {
+      toast.push("A guardar as imagens para a publicação automática…");
+      await preparePublishMedia();
+      const { error } = await supabase
+        .from("posts")
+        .update({
+          status: "agendada",
+          scheduled_at: when.toISOString(),
+          publish_error: null,
+        })
+        .eq("id", post.id);
+      if (error) throw new Error(error.message);
+      setStatus("agendada");
+      toast.push(
+        `Publicação automática agendada para ${formatDateTime(when.toISOString())} — a imagem guardada é a deste momento.`
+      );
+    } catch (err) {
+      const msg = (err as Error).message;
+      setPublishError(msg);
+      toast.push(msg, "error");
+    } finally {
+      setSchedulingAuto(false);
+    }
   }
 
   /* ——— atalhos de teclado ——— */
@@ -2438,10 +2557,85 @@ export function Editor({ post, templateId }: { post: Post; templateId?: string }
                       className="w-full h-9 rounded-[10px] border border-border bg-surface px-3 text-sm tnum outline-none focus:border-primary"
                     />
                   </Field>
-                  <p className="text-xs text-ink-2">
-                    A publicação direta nas redes chega numa fase futura — por agora,
-                    exporta e publica, ou agenda no calendário.
-                  </p>
+                  {!isTemplateMode && (
+                    <div className="rounded-xl border border-border p-3 space-y-2.5">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-2 flex items-center gap-1.5">
+                        <IconSend width={12} height={12} /> Publicação automática · Instagram
+                      </p>
+                      {!igLoaded ? (
+                        <p className="text-xs text-ink-2">A verificar a conta ligada…</p>
+                      ) : !igAccount ? (
+                        <>
+                          <p className="text-xs leading-relaxed text-ink-2">
+                            Ainda não ligaste nenhuma conta Instagram. Liga a tua conta
+                            profissional para publicares — e agendares — directamente daqui.
+                          </p>
+                          <Button size="sm" href="/ligacoes" className="w-full">
+                            Ligar conta Instagram
+                          </Button>
+                        </>
+                      ) : igTokenExpired ? (
+                        <p className="text-xs leading-relaxed text-bad">
+                          A conta @{igAccount.username ?? ""} está ligada mas o acesso expirou.{" "}
+                          <a href="/ligacoes" className="font-bold text-primary hover:underline">
+                            Liga outra vez
+                          </a>{" "}
+                          para voltares a publicar.
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-xs text-ink-2">
+                            Conta ligada:{" "}
+                            <span className="font-bold text-ink">
+                              @{igAccount.username ?? "Instagram"}
+                            </span>{" "}
+                            <span className="text-ok font-bold">✓</span>
+                          </p>
+                          <div className="flex flex-col gap-2">
+                            <Button
+                              size="sm"
+                              className="w-full"
+                              disabled={publishBusy}
+                              onClick={() => void publishInstagramNow()}
+                            >
+                              <IconSend width={14} height={14} />
+                              {publishing ? "A publicar…" : "Publicar agora no Instagram"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="w-full"
+                              disabled={publishBusy || !scheduled}
+                              onClick={() => void scheduleAutoPublish()}
+                              title={!scheduled ? "Escolhe primeiro a data e hora acima" : undefined}
+                            >
+                              {schedulingAuto
+                                ? "A guardar imagens…"
+                                : scheduled
+                                  ? `Publicar automaticamente em ${formatDateTime(new Date(scheduled).toISOString())}`
+                                  : "Publicação automática (escolhe a data acima)"}
+                            </Button>
+                          </div>
+                          <p className="text-[11px] leading-snug text-ink-2">
+                            Ao agendar, a imagem fica guardada nesse momento e é publicada
+                            sozinha à hora marcada. Se alterares o desenho, volta a tocar
+                            em «Publicar automaticamente» para actualizar a imagem.
+                          </p>
+                        </>
+                      )}
+                      {publishedAt && (
+                        <p className="text-[11px] font-semibold text-ok">
+                          Publicado em {formatDateTime(publishedAt)}
+                          {publishedMediaId ? ` · id ${publishedMediaId}` : ""}
+                        </p>
+                      )}
+                      {publishError && (
+                        <p className="text-[11px] leading-snug font-semibold text-bad">
+                          Último erro: {publishError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
