@@ -10,15 +10,21 @@ const val = (obj: Row | null | undefined, key: string) => Object.entries(obj ?? 
 
 export default async function AnalyticsPage() {
   const supabase = await createClient();
-  const [{ data: posts }, { data: brands }, { data: projects }, { data: files }] = await Promise.all([
-    supabase
-      .from("posts")
-      .select("id, title, status, format, width, height, pages, hashtags, scheduled_at, created_at, updated_at, brand_id")
-      .order("updated_at", { ascending: false }),
-    supabase.from("brands").select("id, name, primary_color"),
-    supabase.from("projects").select("id, name"),
-    supabase.from("files").select("id"),
-  ]);
+  // Queries enxutas para a página abrir rápido: sem width/height
+  // (não são usados nos agregados) e a contagem de ficheiros em
+  // `head` em vez de descarregar todos os ids. A coluna `pages` tem
+  // mesmo de vir inteira — é dela que se contam páginas/carrosséis
+  // (o PostgREST não expõe jsonb_array_length sem RPC).
+  const [{ data: posts }, { data: brands }, { data: projects }, { count: filesCount }] =
+    await Promise.all([
+      supabase
+        .from("posts")
+        .select("id, title, status, format, pages, hashtags, scheduled_at, created_at, updated_at, brand_id")
+        .order("updated_at", { ascending: false }),
+      supabase.from("brands").select("id, name, primary_color"),
+      supabase.from("projects").select("id, name"),
+      supabase.from("files").select("id", { count: "exact", head: true }),
+    ]);
 
   const rows = posts ?? [];
   const byStatus = rows.reduce<Row>((acc, p) => {
@@ -82,7 +88,7 @@ export default async function AnalyticsPage() {
     { label: "Publicadas este mês", value: publicadosMes.length, hint: "por data de actualização" },
     { label: "Carrosséis", value: carrosséis.length, hint: `média ${mediaPaginas} páginas` },
     { label: "Marcas", value: (brands ?? []).length, hint: `${(projects ?? []).length} projetos` },
-    { label: "Ficheiros", value: (files ?? []).length, hint: "na biblioteca" },
+    { label: "Ficheiros", value: filesCount ?? 0, hint: "na biblioteca" },
     { label: "Em aprovação", value: byStatus["em_revisao"] ?? 0, hint: "fila da equipa" },
   ];
 

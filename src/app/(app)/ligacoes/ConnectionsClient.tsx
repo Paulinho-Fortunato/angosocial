@@ -21,20 +21,63 @@ const REDES = [
   { id: "instagram" as const, label: "Instagram", cor: "#E1306C" },
 ];
 
-export function ConnectionsClient() {
+const STATUS_CACHE_PREFIX = "angosocial:socialStatus:";
+
+/** Estado das ligações guardado nesta sessão de browser (por utilizador):
+ *  revisitar a página pinta de imediato com o último estado conhecido e
+ *  revalida em segundo plano (SWR) — sem esperar pela Edge Function. */
+function readStatusCache(userId: string | null): SocialStatus | null {
+  if (!userId) return null;
+  try {
+    const raw = sessionStorage.getItem(STATUS_CACHE_PREFIX + userId);
+    return raw ? (JSON.parse(raw) as SocialStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStatusCache(userId: string | null, status: SocialStatus) {
+  if (!userId) return;
+  try {
+    sessionStorage.setItem(STATUS_CACHE_PREFIX + userId, JSON.stringify(status));
+  } catch {
+    /* browser sem storage / quota */
+  }
+}
+
+export function ConnectionsClient({
+  initialStatus,
+  userId,
+}: {
+  initialStatus: SocialStatus | null;
+  userId: string | null;
+}) {
   const toast = useToast();
-  const [status, setStatus] = useState<SocialStatus | null>(null);
+  // cache da sessão primeiro (instantâneo), depois o estado do servidor
+  const [status, setStatus] = useState<SocialStatus | null>(
+    () => readStatusCache(userId) ?? initialStatus
+  );
+  const [statusPending, setStatusPending] = useState<boolean>(
+    () => readStatusCache(userId) === null && initialStatus === null
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [leitura, setLeitura] = useState<PublicRead | null>(null);
 
-  const carregar = useCallback(async () => {
-    try {
-      setStatus(await socialStatus());
-    } catch (err) {
-      toast.push((err as Error).message, "error");
-    }
-  }, [toast]);
+  const carregar = useCallback(
+    async (silent = false) => {
+      try {
+        const s = await socialStatus();
+        setStatus(s);
+        writeStatusCache(userId, s);
+      } catch (err) {
+        if (!silent) toast.push((err as Error).message, "error");
+      } finally {
+        setStatusPending(false);
+      }
+    },
+    [toast, userId]
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -43,9 +86,18 @@ export function ConnectionsClient() {
     else if (meta === "cancelled") toast.push("A ligação foi cancelada na Meta.", "error");
     else if (meta === "error") toast.push("A Meta não concluiu a ligação. Verifica a configuração da app e tenta novamente.", "error");
     if (meta) window.history.replaceState({}, "", window.location.pathname);
-    const frame = window.requestAnimationFrame(() => { void carregar(); });
+    const frame = window.requestAnimationFrame(() => {
+      if (initialStatus) {
+        // estado fresco resolvido no servidor nesta navegação: só guardar
+        writeStatusCache(userId, initialStatus);
+        setStatusPending(false);
+      } else {
+        // revalida em silêncio se já mostrámos a cache da sessão
+        void carregar(readStatusCache(userId) !== null);
+      }
+    });
     return () => window.cancelAnimationFrame(frame);
-  }, [carregar, toast]);
+  }, [carregar, toast, initialStatus, userId]);
 
   async function ligar() {
     setBusy("oauth");
@@ -118,6 +170,38 @@ export function ConnectionsClient() {
     } finally {
       setBusy(null);
     }
+  }
+
+  // ainda sem estado (servidor falhou/timeout e cache vazia): esqueleto
+  // honesto em vez do falso "nenhuma conta ligada" enquanto carrega
+  if (!status && statusPending) {
+    return (
+      <div className="space-y-5" aria-hidden="true">
+        <Card className="p-4">
+          <div className="h-10 rounded bg-surface-2 animate-pulse" />
+        </Card>
+        <div className="grid gap-4 md:grid-cols-2">
+          {[0, 1].map((i) => (
+            <Card key={i} className="space-y-3 p-5">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-lg bg-surface-2 animate-pulse" />
+                <div className="space-y-1.5">
+                  <div className="h-4 w-28 rounded bg-surface-2 animate-pulse" />
+                  <div className="h-3 w-36 rounded bg-surface-2 animate-pulse" />
+                </div>
+              </div>
+              <div className="space-y-2 rounded-xl border border-dashed border-border p-3">
+                <div className="h-3 w-32 rounded bg-surface-2 animate-pulse" />
+                <div className="h-8 w-48 rounded-lg bg-surface-2 animate-pulse" />
+              </div>
+            </Card>
+          ))}
+        </div>
+        <Card className="p-5">
+          <div className="h-24 rounded bg-surface-2 animate-pulse" />
+        </Card>
+      </div>
+    );
   }
 
   return (
