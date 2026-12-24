@@ -802,3 +802,36 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Validação: typecheck limpo, eslint limpo nos ficheiros tocados,
   build OK com stub restaurado; smoke local do caminho público/erros
   (200 com estado de erro quando a BD não responde).
+
+### Ligações e Analytics quase instantâneos
+
+- **`/ligacoes`**: o estado das contas era só carregado no browser
+  (Edge Function `social-import` ao montar, com arranque a frio) e
+  entretanto a página mostrava estados falsos ("nenhuma conta
+  ligada", botão desactivado). Agora:
+  - `getSocialStatusServer()` (`src/lib/social-server.ts`) chama a
+    mesma acção `status` a partir do servidor, com o access token da
+    sessão (`getSession`, sem rede), timeout de 4s e `no-store`;
+    falha devolve `null` (best-effort, nunca bloqueia além do timeout).
+  - `ConnectionsClient` recebe `initialStatus` por props e guarda-o
+    em `sessionStorage` por utilizador
+    (`angosocial:socialStatus:<userId>`): revisitas pintam com a
+    cache de imediato e revalidam em segundo plano (SWR silencioso);
+    sem cache nem estado do servidor mostra esqueleto próprio
+    (`statusPending`) em vez de estados falsos. Acções (actualizar/
+    desligar) continuam a recarregar e actualizam a cache.
+  - `loading.tsx` próprio: esqueleto ao clicar enquanto o RSC resolve.
+- **`/analytics`**: já era server-side; ganhos:
+  - `loading.tsx` próprio (KPIs + cartões), feedback imediato e
+    parte do prefetch do link;
+  - query de posts sem `width,height` (não usados); contagem de
+    ficheiros com `{count:"exact", head:true}` em vez de descarregar
+    todos os ids; `pages` mantém-se (contagens de carrosséis — o
+    PostgREST não expõe `jsonb_array_length` sem RPC).
+  - Sem cache de servidor de propósito: os agregados mudam quando
+    crias/editas posts no editor; 300s de stale mostraria números
+    errados logo a seguir a publicar.
+- Validação: typecheck limpo, eslint 0 erros nos ficheiros tocados
+  (1 warning pré-existente: `val` não usado em analytics), build OK
+  com stub restaurado; smoke local: ambas redirecionam ao login sem
+  sessão (307), sem 500.
