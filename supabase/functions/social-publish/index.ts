@@ -18,6 +18,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const GRAPH = "https://graph.facebook.com/v27.0";
+const IG_GRAPH = "https://graph.instagram.com";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
@@ -36,6 +37,7 @@ type Account = {
   access_token: string | null;
   token_expires_at: string | null;
   username: string | null;
+  scope: string | null;
 };
 type PostRow = {
   id: string;
@@ -72,7 +74,7 @@ function friendly(message: string, code?: number): string {
   ) {
     return (
       "A Meta não autorizou esta app a publicar (permissão de publicação em falta ou revisão pendente). " +
-      "O administrador da app Meta precisa de dar a permissão instagram_business_content_publish à configuração de Unified Login e submeter a app a revisão para contas fora dos papéis da app." +
+      "O administrador da app Meta precisa de dar a permissão instagram_business_content_publish à configuração de login da app e submeter a app a revisão para contas fora dos papéis da app." +
       (message ? ` (${message.slice(0, 160)})` : "")
     );
   }
@@ -85,9 +87,10 @@ function friendly(message: string, code?: number): string {
 async function graphCall(
   path: string,
   params: Record<string, string>,
-  token: string
+  token: string,
+  base: string = GRAPH
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`${GRAPH}/${path}`, {
+  const res = await fetch(`${base}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ ...params, access_token: token }).toString(),
@@ -106,9 +109,10 @@ async function graphCall(
 async function graphGet(
   path: string,
   token: string,
-  fields: string
+  fields: string,
+  base: string = GRAPH
 ): Promise<Record<string, any>> {
-  const url = new URL(`${GRAPH}/${path}`);
+  const url = new URL(`${base}/${path}`);
   url.searchParams.set("fields", fields);
   url.searchParams.set("access_token", token);
   const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
@@ -122,9 +126,9 @@ async function graphGet(
   return data;
 }
 
-async function waitFinished(id: string, token: string) {
+async function waitFinished(id: string, token: string, base: string = GRAPH) {
   for (let i = 0; i < 12; i++) {
-    const d = await graphGet(id, token, "status_code");
+    const d = await graphGet(id, token, "status_code", base);
     if (d.status_code === "FINISHED") return;
     if (d.status_code === "ERROR") throw new Error("A Meta falhou ao processar a imagem.");
     await sleep(2000);
@@ -148,6 +152,9 @@ async function publishToInstagram(post: PostRow, account: Account) {
   const urls = mediaUrlsOf(post);
   if (!urls.length) throw new Error("sem_imagem_guardada");
   const token = account.access_token as string;
+  // Contas ligadas com login directo do Instagram usam graph.instagram.com;
+  // as do Unified Login usam graph.facebook.com/v27.0 (mesmos endpoints).
+  const base = account.scope === "instagram_login" ? IG_GRAPH : GRAPH;
   const caption = composeCaption(post);
   let containerId: string;
 
@@ -155,24 +162,26 @@ async function publishToInstagram(post: PostRow, account: Account) {
     const c = await graphCall(
       `${account.account_id}/media`,
       { image_url: urls[0], caption },
-      token
+      token,
+      base
     );
     containerId = String(c.id);
-    await waitFinished(containerId, token);
+    await waitFinished(containerId, token, base);
   } else {
     const childIds: string[] = [];
     for (const u of urls) {
       const c = await graphCall(
         `${account.account_id}/media`,
         { image_url: u, is_carousel_item: "true" },
-        token
+        token,
+        base
       );
       childIds.push(String(c.id));
     }
     const pending = new Set(childIds);
     for (let round = 0; round < 10 && pending.size; round++) {
       for (const id of [...pending]) {
-        const d = await graphGet(id, token, "status_code");
+        const d = await graphGet(id, token, "status_code", base);
         if (d.status_code === "FINISHED") pending.delete(id);
         else if (d.status_code === "ERROR") {
           throw new Error("A Meta falhou ao processar uma imagem do carrossel.");
@@ -186,22 +195,24 @@ async function publishToInstagram(post: PostRow, account: Account) {
     const c = await graphCall(
       `${account.account_id}/media`,
       { media_type: "CAROUSEL", children: childIds.join(","), caption },
-      token
+      token,
+      base
     );
     containerId = String(c.id);
-    await waitFinished(containerId, token);
+    await waitFinished(containerId, token, base);
   }
 
   const published = await graphCall(
     `${account.account_id}/media_publish`,
     { creation_id: containerId },
-    token
+    token,
+    base
   );
   const mediaId = String(published.id);
 
   let permalink: string | undefined;
   try {
-    const d = await graphGet(mediaId, token, "permalink");
+    const d = await graphGet(mediaId, token, "permalink", base);
     if (typeof d.permalink === "string") permalink = d.permalink;
   } catch {
     /* permalink é um extra: nunca falha a publicação */
@@ -211,7 +222,8 @@ async function publishToInstagram(post: PostRow, account: Account) {
       await graphCall(
         `${mediaId}/comments`,
         { message: post.first_comment.trim().slice(0, 2200) },
-        token
+        token,
+        base
       );
     } catch {
       /* primeiro comentário é best-effort */
@@ -229,7 +241,7 @@ async function findAccount(
 ): Promise<Account> {
   let q = admin
     .from("social_accounts")
-    .select("id, account_id, access_token, token_expires_at, username")
+    .select("id, account_id, access_token, token_expires_at, username, scope")
     .eq("owner_id", ownerId)
     .eq("platform", "instagram")
     .eq("status", "ligado")
