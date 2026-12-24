@@ -294,12 +294,16 @@ export function Editor({ post }: { post: Post }) {
    * calculada a partir do botão clicado (fixed, fora do contentor
    * com scroll horizontal que os cortaria). */
   const [openMenu, setOpenMenu] = useState<null | "shapes" | "more">(null);
-  /** Menu de atalho do elemento (duplo clique / botão direito):
+  /** Menu de atalho do elemento (pressionar e segurar / botão direito):
    * editar texto, cor, opacidade, duplicar, ordem e apagar. */
   const [ctxMenu, setCtxMenu] = useState<null | { elId: string; x: number; y: number }>(null);
   /** A sessão do menu empurra o histórico uma única vez (primeira alteração). */
   const ctxHistRef = useRef(false);
   const ctxSeqRef = useRef(0);
+  /** Temporizador do "pressionar e segurar" que abre o menu do elemento. */
+  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  /** Com o menu aberto por pressionar, o resto desse gesto não move o elemento. */
+  const suppressGestureRef = useRef(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [brand, setBrand] = useState<Brand | null>(null);
   const [textOverflow, setTextOverflow] = useState(false);
@@ -933,6 +937,8 @@ export function Editor({ post }: { post: Post }) {
     const orig = { x: el.x, y: el.y, w: el.w, h: el.h };
 
     const onMove = (ev: PointerEvent) => {
+      // menu aberto por pressionar durante este gesto: não mover mais
+      if (suppressGestureRef.current) return;
       const dx = Math.round((ev.clientX - sx) / scale);
       const dy = Math.round((ev.clientY - sy) / scale);
       if (mode === "move") {
@@ -994,6 +1000,7 @@ export function Editor({ post }: { post: Post }) {
       }
     };
     const onUp = () => {
+      suppressGestureRef.current = false;
       setSnapGuide({ x: null, y: null });
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -1004,7 +1011,7 @@ export function Editor({ post }: { post: Post }) {
     window.addEventListener("pointercancel", onUp, { once: true });
   }
 
-  /* ——— menu de atalho do elemento (duplo clique / botão direito) ——— */
+  /* ——— menu de atalho do elemento (pressionar e segurar / botão direito) ——— */
 
   function ctxTouch() {
     if (!ctxHistRef.current) {
@@ -1013,17 +1020,51 @@ export function Editor({ post }: { post: Post }) {
     }
   }
 
-  function openCtxMenu(e: React.MouseEvent, el: CanvasElement) {
-    e.preventDefault();
-    e.stopPropagation();
+  function openCtxMenu(clientX: number, clientY: number, el: CanvasElement) {
     ctxHistRef.current = false;
     setSel(el.id);
     setTab("props");
     setCtxMenu({
       elId: el.id,
-      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 268)),
-      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 340)),
+      x: Math.max(8, Math.min(clientX, window.innerWidth - 268)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - 340)),
     });
+  }
+
+  function cancelLongPress() {
+    if (longPressRef.current) {
+      clearTimeout(longPressRef.current.timer);
+      longPressRef.current = null;
+    }
+  }
+
+  /** Pressionar e segurar (~0,5s quase sem mover) abre as opções rápidas
+   * do elemento — gesto principal no telemóvel, também funciona com rato. */
+  function startLongPress(e: React.PointerEvent, el: CanvasElement) {
+    cancelLongPress();
+    const x = e.clientX;
+    const y = e.clientY;
+    const timer = setTimeout(() => {
+      longPressRef.current = null;
+      suppressGestureRef.current = true;
+      try {
+        navigator.vibrate?.(25);
+      } catch {
+        /* sem vibração neste dispositivo */
+      }
+      openCtxMenu(x, y, el);
+    }, 480);
+    longPressRef.current = { timer, x, y };
+    const onMove = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - x) > 10 || Math.abs(ev.clientY - y) > 10) cancelLongPress();
+    };
+    const onUp = () => {
+      cancelLongPress();
+      window.removeEventListener("pointermove", onMove);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+    window.addEventListener("pointercancel", onUp, { once: true });
   }
 
   function ctxDelete() {
@@ -1731,15 +1772,20 @@ export function Editor({ post }: { post: Post }) {
                 <div
                   key={el.id}
                   data-el-id={el.id}
-                  title="Arrasta para mover · duplo clique para opções rápidas"
-                  onPointerDown={(e) => startGesture(e, el, "move")}
-                  onDoubleClick={(e) => openCtxMenu(e, el)}
-                  onContextMenu={(e) => openCtxMenu(e, el)}
+                  title="Arrasta para mover · pressiona e segura para opções rápidas"
+                  onPointerDown={(e) => {
+                    startGesture(e, el, "move");
+                    startLongPress(e, el);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    openCtxMenu(e.clientX, e.clientY, el);
+                  }}
                   className={cn(
                     "absolute cursor-move",
                     isSel && "outline-2 outline-primary outline-offset-0"
                   )}
-                  style={{ left, top, width: w, height: h, zIndex: isSel ? 30 : 10, touchAction: "none", userSelect: "none" }}
+                  style={{ left, top, width: w, height: h, zIndex: isSel ? 30 : 10, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
                 >
                   {isSel && (
                     <>
@@ -2245,7 +2291,7 @@ export function Editor({ post }: { post: Post }) {
         </div>
       )}
 
-      {/* menu de atalho do elemento — duplo clique / botão direito */}
+      {/* menu de atalho do elemento — pressionar e segurar / botão direito */}
       {ctxMenu && ctxEl && (
         <div
           className="fixed inset-0 z-[65]"

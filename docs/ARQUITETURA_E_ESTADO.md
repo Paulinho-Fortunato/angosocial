@@ -609,3 +609,21 @@ O autoguardado era obrigatório e contínuo. Agora:
   por sessão do menu.
 - Validação: typecheck limpo, lint 0 erros (213 warnings), build OK
   com stub de fonte restaurado. Sem escritas em produção nesta entrega.
+
+### Produção: migrações de segurança aplicadas + menu do editor por pressionar
+
+- Com confirmação expressa do utilizador, aplicadas em **produção**
+  (`qioynwnxerzmmouznukv`): `202612220001` (convites de equipa +
+  policies de participantes em comments/team_members + funções
+  `is_project_admin`/`is_project_participant`/
+  `can_view_post_comments`/`accept_pending_team_invitations`) e
+  `202612240001` (colunas privilegiadas de `profiles` protegidas;
+  escritas de utilizador revogadas em `subscriptions`). Verificado
+  por leitura: tabela/funções/policies novas em vigor, grants de
+  `authenticated` em `profiles` limitados a
+  id/full_name/avatar_url/onboarding_done.
+- Editor: o menu de opções rápidas do elemento deixa de abrir por
+  duplo clique e passa a abrir ao **pressionar e segurar** (~0,5s
+  quase sem mover; vibração breve no telemóvel; arrastar cancela;
+  durante o gesto o elemento não se move). Botão direito continua
+  a abrir o mesmo menu no desktop.
