@@ -19,8 +19,6 @@ const MESES = [
   "dez",
 ];
 
-const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-
 export function formatDate(iso: string | null | undefined) {
   if (!iso) return "—";
   const d = new Date(iso);

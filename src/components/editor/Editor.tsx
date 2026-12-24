@@ -294,6 +294,12 @@ export function Editor({ post }: { post: Post }) {
    * calculada a partir do botão clicado (fixed, fora do contentor
    * com scroll horizontal que os cortaria). */
   const [openMenu, setOpenMenu] = useState<null | "shapes" | "more">(null);
+  /** Menu de atalho do elemento (duplo clique / botão direito):
+   * editar texto, cor, opacidade, duplicar, ordem e apagar. */
+  const [ctxMenu, setCtxMenu] = useState<null | { elId: string; x: number; y: number }>(null);
+  /** A sessão do menu empurra o histórico uma única vez (primeira alteração). */
+  const ctxHistRef = useRef(false);
+  const ctxSeqRef = useRef(0);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [brand, setBrand] = useState<Brand | null>(null);
   const [textOverflow, setTextOverflow] = useState(false);
@@ -313,6 +319,7 @@ export function Editor({ post }: { post: Post }) {
   const firstRun = useRef(true);
 
   const selected = doc.elements.find((e) => e.id === sel) ?? null;
+  const ctxEl = ctxMenu ? (doc.elements.find((e) => e.id === ctxMenu.elId) ?? null) : null;
   const format = FORMATS[post.format];
 
   // cores da marca activa ficam à frente da paleta em todos os seletores
@@ -673,6 +680,7 @@ export function Editor({ post }: { post: Post }) {
       } else if (e.key === "Escape") {
         setSel(null);
         setOpenMenu(null);
+        setCtxMenu(null);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -906,7 +914,11 @@ export function Editor({ post }: { post: Post }) {
   }
 
   /* ——— arrastar e redimensionar ——— */
-  function startGesture(e: React.PointerEvent, el: CanvasElement, mode: "move" | "resize") {
+  function startGesture(
+    e: React.PointerEvent,
+    el: CanvasElement,
+    mode: "move" | "resize" | `resize-${"nw" | "ne" | "sw" | "se"}`,
+  ) {
     e.preventDefault();
     e.stopPropagation();
     setSel(el.id);
@@ -943,7 +955,42 @@ export function Editor({ post }: { post: Post }) {
         updateEl(el.id, { x: x.pos, y: y.pos });
       } else {
         setSnapGuide({ x: null, y: null });
-        updateEl(el.id, { w: Math.max(24, orig.w + dx), h: Math.max(16, orig.h + dy) });
+        // Resize pelos 4 cantos: o canto oposto fica fixo.
+        // "resize" (legado) = canto inferior direito.
+        const corner = mode === "resize" ? "se" : mode.slice("resize-".length);
+        let x = orig.x;
+        let y = orig.y;
+        let w = orig.w;
+        let h = orig.h;
+        if (corner === "se") { w = orig.w + dx; h = orig.h + dy; }
+        if (corner === "sw") { w = orig.w - dx; x = orig.x + dx; h = orig.h + dy; }
+        if (corner === "ne") { w = orig.w + dx; h = orig.h - dy; y = orig.y + dy; }
+        if (corner === "nw") { w = orig.w - dx; x = orig.x + dx; h = orig.h - dy; y = orig.y + dy; }
+        // Shift: manter a proporção original a partir do canto ancorado.
+        if (ev.shiftKey && orig.h > 0) {
+          const ratio = orig.w / orig.h;
+          if (Math.abs(w - orig.w) >= Math.abs(h - orig.h)) {
+            const nh = Math.round(w / ratio);
+            if (corner.startsWith("n")) y += h - nh;
+            h = nh;
+          } else {
+            const nw2 = Math.round(h * ratio);
+            if (corner.endsWith("w")) x += w - nw2;
+            w = nw2;
+          }
+        }
+        // Tamanhos mínimos: o canto ancorado nunca é ultrapassado.
+        const minW = 24;
+        const minH = 16;
+        if (w < minW) {
+          if (corner.endsWith("w")) x -= minW - w;
+          w = minW;
+        }
+        if (h < minH) {
+          if (corner.startsWith("n")) y -= minH - h;
+          h = minH;
+        }
+        updateEl(el.id, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
       }
     };
     const onUp = () => {
@@ -955,6 +1002,73 @@ export function Editor({ post }: { post: Post }) {
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp, { once: true });
     window.addEventListener("pointercancel", onUp, { once: true });
+  }
+
+  /* ——— menu de atalho do elemento (duplo clique / botão direito) ——— */
+
+  function ctxTouch() {
+    if (!ctxHistRef.current) {
+      beginHistory();
+      ctxHistRef.current = true;
+    }
+  }
+
+  function openCtxMenu(e: React.MouseEvent, el: CanvasElement) {
+    e.preventDefault();
+    e.stopPropagation();
+    ctxHistRef.current = false;
+    setSel(el.id);
+    setTab("props");
+    setCtxMenu({
+      elId: el.id,
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 268)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 340)),
+    });
+  }
+
+  function ctxDelete() {
+    if (!ctxEl) return;
+    beginHistory();
+    setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== ctxEl.id) }));
+    setSel(null);
+    setCtxMenu(null);
+    toast.push("Elemento removido");
+  }
+
+  function ctxDuplicate() {
+    if (!ctxEl) return;
+    beginHistory();
+    const copy: CanvasElement = {
+      ...ctxEl,
+      id: `el-copy-${ctxEl.id}-${++ctxSeqRef.current}`,
+      x: ctxEl.x + 16,
+      y: ctxEl.y + 16,
+    };
+    setDoc((d) => ({ ...d, elements: [...d.elements, copy] }));
+    setSel(copy.id);
+    setCtxMenu(null);
+  }
+
+  function ctxReorder(dir: 1 | -1) {
+    if (!ctxEl) return;
+    const idx = doc.elements.findIndex((x) => x.id === ctxEl.id);
+    const j = idx + dir;
+    if (idx < 0 || j < 0 || j >= doc.elements.length) return;
+    ctxTouch();
+    setDoc((d) => {
+      const els = [...d.elements];
+      const i = els.findIndex((x) => x.id === ctxEl.id);
+      if (i < 0 || i + dir < 0 || i + dir >= els.length) return d;
+      [els[i], els[i + dir]] = [els[i + dir], els[i]];
+      return { ...d, elements: els };
+    });
+  }
+
+  function ctxApplyColor(c: string) {
+    if (!ctxEl || ctxEl.type === "image") return;
+    ctxTouch();
+    if (ctxEl.type === "text") updateEl(ctxEl.id, { color: c });
+    else updateEl(ctxEl.id, { fill: c, ...(ctxEl.type === "graphic" ? { gradient: false } : {}) });
   }
 
   /* ——— exportar ——— */
@@ -1578,7 +1692,9 @@ export function Editor({ post }: { post: Post }) {
             onPointerDown={() => {
               setSel(null);
               setOpenMenu(null);
+              setCtxMenu(null);
             }}
+            onScroll={() => setCtxMenu(null)}
           >
           <div
             ref={wrapRef}
@@ -1615,7 +1731,10 @@ export function Editor({ post }: { post: Post }) {
                 <div
                   key={el.id}
                   data-el-id={el.id}
+                  title="Arrasta para mover · duplo clique para opções rápidas"
                   onPointerDown={(e) => startGesture(e, el, "move")}
+                  onDoubleClick={(e) => openCtxMenu(e, el)}
+                  onContextMenu={(e) => openCtxMenu(e, el)}
                   className={cn(
                     "absolute cursor-move",
                     isSel && "outline-2 outline-primary outline-offset-0"
@@ -1624,11 +1743,24 @@ export function Editor({ post }: { post: Post }) {
                 >
                   {isSel && (
                     <>
-                      <span
-                        onPointerDown={(e) => startGesture(e, el, "resize")}
-                        className="absolute -right-1.5 -bottom-1.5 w-3 h-3 bg-primary border-2 border-white rounded-sm cursor-nwse-resize shadow"
-                        aria-label="Redimensionar"
-                      />
+                      {(
+                        [
+                          { c: "nw", pos: { left: 0, top: 0 }, tr: "translate(-50%,-50%)", cur: "cursor-nwse-resize", label: "Redimensionar pelo canto superior esquerdo" },
+                          { c: "ne", pos: { right: 0, top: 0 }, tr: "translate(50%,-50%)", cur: "cursor-nesw-resize", label: "Redimensionar pelo canto superior direito" },
+                          { c: "sw", pos: { left: 0, bottom: 0 }, tr: "translate(-50%,50%)", cur: "cursor-nesw-resize", label: "Redimensionar pelo canto inferior esquerdo" },
+                          { c: "se", pos: { right: 0, bottom: 0 }, tr: "translate(50%,50%)", cur: "cursor-nwse-resize", label: "Redimensionar pelo canto inferior direito" },
+                        ] as const
+                      ).map((hd) => (
+                        <span
+                          key={hd.c}
+                          role="button"
+                          aria-label={hd.label}
+                          title="Arrasta para redimensionar · Shift mantém a proporção"
+                          onPointerDown={(e) => startGesture(e, el, `resize-${hd.c}`)}
+                          className={`absolute z-10 h-3.5 w-3.5 rounded-sm border-2 border-white bg-primary shadow ${hd.cur}`}
+                          style={{ ...hd.pos, transform: hd.tr, touchAction: "none" }}
+                        />
+                      ))}
                       <span className="absolute -top-6 left-0 text-[10px] font-bold bg-primary text-white px-1.5 py-0.5 rounded tnum whitespace-nowrap">
                         {el.type === "text"
                           ? (el.text ?? "Texto").slice(0, 16)
@@ -2108,6 +2240,132 @@ export function Editor({ post }: { post: Post }) {
                   )}
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* menu de atalho do elemento — duplo clique / botão direito */}
+      {ctxMenu && ctxEl && (
+        <div
+          className="fixed inset-0 z-[65]"
+          onPointerDown={() => setCtxMenu(null)}
+          role="presentation"
+        >
+          <div
+            role="menu"
+            aria-label="Opções rápidas do elemento"
+            className="absolute w-64 max-w-[calc(100vw-16px)] space-y-3 rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-lift)]"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-extrabold uppercase tracking-wide text-ink-2">
+                {ctxEl.type === "text"
+                  ? "Texto"
+                  : ctxEl.type === "image"
+                    ? "Imagem"
+                    : ctxEl.type === "graphic"
+                      ? (getGraphic(ctxEl.graphic)?.label ?? "Gráfico")
+                      : ctxEl.type === "ellipse"
+                        ? "Elipse"
+                        : ctxEl.type === "line"
+                          ? "Linha"
+                          : "Forma"}
+                <span className="tnum ml-1.5 font-bold normal-case text-ink-2/70">
+                  {Math.round(ctxEl.w)}×{Math.round(ctxEl.h)}
+                </span>
+              </p>
+              <button
+                onClick={() => setCtxMenu(null)}
+                aria-label="Fechar opções"
+                className="grid h-6 w-6 place-items-center rounded-md text-ink-2 transition hover:bg-surface-2 hover:text-ink"
+              >
+                <IconX width={13} height={13} />
+              </button>
+            </div>
+
+            {ctxEl.type === "text" && (
+              <div>
+                <label htmlFor="ctx-text-edit" className="mb-1.5 block text-[11px] font-bold text-ink-2">
+                  Editar texto
+                </label>
+                <textarea
+                  id="ctx-text-edit"
+                  autoFocus
+                  rows={2}
+                  value={ctxEl.text ?? ""}
+                  onChange={(e) => {
+                    ctxTouch();
+                    updateEl(ctxEl.id, { text: e.target.value });
+                  }}
+                  className="w-full resize-none rounded-[10px] border border-border bg-bg px-2.5 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+            )}
+
+            {ctxEl.type !== "image" && (
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold text-ink-2">
+                  {ctxEl.type === "text" ? "Cor do texto" : "Cor"}
+                </p>
+                <ColorRow
+                  colors={brandPalette}
+                  value={
+                    ctxEl.type === "text"
+                      ? (ctxEl.color ?? "#172033")
+                      : (ctxEl.fill ?? "#4F46E5")
+                  }
+                  onChange={ctxApplyColor}
+                />
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="ctx-opacity" className="mb-1 flex items-center justify-between text-[11px] font-bold text-ink-2">
+                Opacidade
+                <span className="tnum">{Math.round((ctxEl.opacity ?? 1) * 100)}%</span>
+              </label>
+              <input
+                id="ctx-opacity"
+                type="range"
+                min={10}
+                max={100}
+                value={Math.round((ctxEl.opacity ?? 1) * 100)}
+                onChange={(e) => {
+                  ctxTouch();
+                  updateEl(ctxEl.id, { opacity: Number(e.target.value) / 100 });
+                }}
+                className="w-full accent-primary"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 border-t border-border pt-3">
+              <button
+                onClick={ctxDuplicate}
+                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+              >
+                <IconCopy width={13} height={13} /> Duplicar
+              </button>
+              <button
+                onClick={() => ctxReorder(-1)}
+                className="flex h-8 items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+              >
+                Enviar trás
+              </button>
+              <button
+                onClick={() => ctxReorder(1)}
+                className="flex h-8 items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+              >
+                Trazer frente
+              </button>
+              <button
+                onClick={ctxDelete}
+                className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-bad/40 bg-bad/5 text-xs font-bold text-bad transition hover:bg-bad/10"
+              >
+                <IconTrash width={13} height={13} /> Apagar
+              </button>
             </div>
           </div>
         </div>

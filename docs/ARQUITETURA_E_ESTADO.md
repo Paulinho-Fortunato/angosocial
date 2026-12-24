@@ -562,3 +562,50 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Sem escritas na BD de produção nesta correcção (só SELECTs de
   diagnóstico); utilizadores já afectados fazem o onboarding uma última
   vez após o deploy.
+
+### Auditoria completa (erros/bugs/vulnerabilidades) + editor: resize 4 cantos + menu duplo clique
+
+- Dependências: `npm audit` = **0 vulnerabilidades**. Sem segredos no
+  cliente (chaves só por `process.env` no servidor), `.env.example`
+  limpo, scripts lêem `.env.local`. `dangerouslySetInnerHTML` só no
+  script de tema estático. `next` do login já era saneado.
+- **Corrigido — `/api/stock` sem autenticação:** qualquer pessoa podia
+  usar a rota para gastar quotas Pexels/Openverse/Wikimedia. Passa a
+  exigir sessão (401) e limita `q` a 120 caracteres.
+- **Corrigido — headers de segurança** em `next.config.ts`
+  (nosniff, X-Frame-Options DENY, Referrer-Policy,
+  Permissions-Policy, HSTS) e removido o `allowedDevOrigins` de
+  sandbox que estava commitado. Sem CSP (a testar com cuidado:
+  fontes Google + imagens externas + Supabase partiriam com uma
+  política errada).
+- **Crítico (BD, validado em staging, produção pendente de confirmação):**
+  `profiles` tinha grants de escrita ao nível da tabela para
+  `authenticated` + policy só por `id` → qualquer utilizador podia
+  auto-promover-se a `role='admin'` (abria as páginas de administração
+  AI e as funções SECURITY DEFINER `ai_admin_*`), `plan='pro'` e
+  `ai_daily_limit` gigante via PostgREST. Nova migração
+  `202612240001_protect_privileged_columns.sql`: revoga escritas
+  gerais e concede só as colunas que a app escreve
+  (insert: id/full_name/avatar_url/onboarding_done; update:
+  full_name/avatar_url/onboarding_done) e revoga escritas em
+  `subscriptions`. **Aplicada e verificada em staging**; em produção
+  aguarda confirmação expressa (bem como a migração de convites
+  `202612220001`, já validada em staging e nunca aplicada em
+  produção — sem ela, convites/RLS de equipas estão mortos em prod).
+- Policies observadas em produção: restantes tabelas com RLS por
+  dono ✔; `ai_providers`/`ai_settings` legíveis por autenticados mas
+  **sem segredos** (só nomes de variáveis) ✔; `comments` legível por
+  anon e `team_members` legível por qualquer um — ambas corrigidas
+  pela migração `202612220001` (pendente em produção).
+  `meta_oauth_states` deny-all ✔. Funções edge (gateway AI) vivem só
+  no dashboard — fora do alcance desta auditoria ao repo.
+- Editor — **resize pelos 4 cantos** (NW/NE/SW/SE): o canto oposto
+  fica fixo, tamanhos mínimos, **Shift mantém a proporção**.
+- Editor — **menu de atalho por duplo clique (ou botão direito)** no
+  elemento: editar texto inline (se texto), cor (texto ou fill,
+  com paleta da marca + personalizada), opacidade, duplicar,
+  trazer para a frente/enviar para trás e apagar. Fecha com clique
+  fora, scroll do canvas ou Escape; uma única entrada no histórico
+  por sessão do menu.
+- Validação: typecheck limpo, lint 0 erros (213 warnings), build OK
+  com stub de fonte restaurado. Sem escritas em produção nesta entrega.

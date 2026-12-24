@@ -1,10 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  allowedDevOrigins: ["3000-iikx00mi60r4cuxnjf2yv.e2b.app"],
   turbopack: {
     rules: {
       "*.css": {
@@ -12,6 +10,30 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  /* Cabeçalhos de segurança para todas as rotas. Sem CSP de propósito:
+     a app carrega fontes do Google, imagens de vários fornecedores e
+     liga-se ao Supabase — uma CSP errada partiria o editor; fica como
+     endurecimento futuro a testar com cuidado. */
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
+        ],
+      },
+    ];
   },
 };
 
