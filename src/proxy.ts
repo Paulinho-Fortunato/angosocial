@@ -22,6 +22,7 @@ const PROTECTED = [
   "/imagem",
   "/concorrentes",
   "/ligacoes",
+  "/admin",
 ];
 
 const AUTH_ONLY = ["/login", "/registo"];

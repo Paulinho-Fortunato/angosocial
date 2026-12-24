@@ -25,6 +25,7 @@ import {
   IconPlus,
   IconSearch,
   IconSettings,
+  IconShield,
   IconImage,
   IconSparkle,
   IconSun,
@@ -84,18 +85,29 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   },
 ];
 
+const ADMIN_GROUP: { title: string; items: NavItem[] } = {
+  title: "Administração",
+  items: [
+    { href: "/admin", label: "Painel do site", icon: IconShield },
+    { href: "/ai/admin", label: "Administração de IA", icon: IconWand },
+  ],
+};
+
 function NavGroups({
   pathname,
   onNavigate,
   itemClass,
+  isAdmin,
 }: {
   pathname: string;
   onNavigate: () => void;
   itemClass: string;
+  isAdmin?: boolean;
 }) {
+  const groups = isAdmin ? [...NAV_GROUPS, ADMIN_GROUP] : NAV_GROUPS;
   return (
     <>
-      {NAV_GROUPS.map((group, gi) => {
+      {groups.map((group, gi) => {
         const groupActive = group.items.some((i) => pathname.startsWith(i.href));
         return (
           <div key={group.title} className={gi === 0 ? "" : "mt-5"}>
@@ -260,6 +272,7 @@ export function AppShell({
             pathname={pathname}
             onNavigate={() => { setNotifOpen(false); setAcctOpen(false); }}
             itemClass="px-3 py-2"
+            isAdmin={profile.role === "admin"}
           />
         </nav>
         <div className="p-4 border-t border-border">
@@ -461,6 +474,7 @@ export function AppShell({
                 pathname={pathname}
                 onNavigate={() => { setDrawer(false); setNotifOpen(false); setAcctOpen(false); }}
                 itemClass="px-3 py-2.5"
+                isAdmin={profile.role === "admin"}
               />
             </nav>
             <div className="p-4 border-t border-border">

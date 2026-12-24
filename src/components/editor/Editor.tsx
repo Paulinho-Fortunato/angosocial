@@ -304,6 +304,9 @@ export function Editor({ post }: { post: Post }) {
   const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   /** Com o menu aberto por pressionar, o resto desse gesto não move o elemento. */
   const suppressGestureRef = useRef(false);
+  /** Selecção múltipla (Shift+clique) para agrupar e mover vários elementos. */
+  const [multiSel, setMultiSel] = useState<string[]>([]);
+  const groupSeqRef = useRef(0);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [brand, setBrand] = useState<Brand | null>(null);
   const [textOverflow, setTextOverflow] = useState(false);
@@ -324,6 +327,34 @@ export function Editor({ post }: { post: Post }) {
 
   const selected = doc.elements.find((e) => e.id === sel) ?? null;
   const ctxEl = ctxMenu ? (doc.elements.find((e) => e.id === ctxMenu.elId) ?? null) : null;
+
+  // Elementos efectivamente seleccionados: sel + multiSel, expandindo
+  // qualquer grupo tocado para todos os seus membros. Sem selecção
+  // principal, a selecção múltipla é ignorada (limpa-se sozinha).
+  const effIds = useMemo(() => {
+    const base = new Set<string>([sel, ...(sel ? multiSel : [])].filter((x): x is string => Boolean(x)));
+    const groups = new Set(
+      doc.elements.filter((e) => base.has(e.id) && e.groupId).map((e) => e.groupId as string),
+    );
+    doc.elements.forEach((e) => {
+      if (e.groupId && groups.has(e.groupId)) base.add(e.id);
+    });
+    return [...base].filter((id) => doc.elements.some((e) => e.id === id));
+  }, [doc.elements, sel, multiSel]);
+
+  const selEls = effIds
+    .map((id) => doc.elements.find((e) => e.id === id))
+    .filter((e): e is CanvasElement => Boolean(e));
+  const selBox =
+    selEls.length > 1
+      ? {
+          x: Math.min(...selEls.map((e) => e.x)),
+          y: Math.min(...selEls.map((e) => e.y)),
+          w: Math.max(...selEls.map((e) => e.x + e.w)) - Math.min(...selEls.map((e) => e.x)),
+          h: Math.max(...selEls.map((e) => e.y + e.h)) - Math.min(...selEls.map((e) => e.y)),
+        }
+      : null;
+
   const format = FORMATS[post.format];
 
   // cores da marca activa ficam à frente da paleta em todos os seletores
@@ -678,9 +709,16 @@ export function Editor({ post }: { post: Post }) {
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel) {
         e.preventDefault();
         beginHistory();
-        setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== sel) }));
+        // num grupo, apagar apaga o grupo inteiro
+        if (selected?.groupId) {
+          const gid = selected.groupId;
+          setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.groupId !== gid) }));
+          toast.push("Grupo removido");
+        } else {
+          setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== sel) }));
+          toast.push("Elemento removido");
+        }
         setSel(null);
-        toast.push("Elemento removido");
       } else if (e.key === "Escape") {
         setSel(null);
         setOpenMenu(null);
@@ -923,6 +961,18 @@ export function Editor({ post }: { post: Post }) {
     el: CanvasElement,
     mode: "move" | "resize" | `resize-${"nw" | "ne" | "sw" | "se"}`,
   ) {
+    // Shift+clique num elemento: alterna a selecção múltipla (para agrupar),
+    // sem iniciar arrasto.
+    if (mode === "move" && e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSel(el.id);
+      setTab("props");
+      setMultiSel((prev) =>
+        prev.includes(el.id) ? prev.filter((x) => x !== el.id) : [...prev, el.id],
+      );
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     setSel(el.id);
@@ -935,6 +985,75 @@ export function Editor({ post }: { post: Post }) {
     const sx = e.clientX;
     const sy = e.clientY;
     const orig = { x: el.x, y: el.y, w: el.w, h: el.h };
+
+    // Conjunto que se move/redimensiona junto: o grupo do elemento, a
+    // selecção múltipla efectiva, ou só o elemento.
+    const memberIds: string[] = (() => {
+      if (el.groupId) {
+        const g = doc.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id);
+        if (g.length > 1) return g;
+      }
+      if (effIds.length > 1 && effIds.includes(el.id)) return effIds;
+      return [el.id];
+    })();
+    const origMap = new Map(
+      memberIds.map((id) => {
+        const m = doc.elements.find((x) => x.id === id) ?? el;
+        return [id, { x: m.x, y: m.y, w: m.w, h: m.h }] as const;
+      }),
+    );
+    const bb = {
+      x: Math.min(...memberIds.map((id) => origMap.get(id)!.x)),
+      y: Math.min(...memberIds.map((id) => origMap.get(id)!.y)),
+      w:
+        Math.max(...memberIds.map((id) => origMap.get(id)!.x + origMap.get(id)!.w)) -
+        Math.min(...memberIds.map((id) => origMap.get(id)!.x)),
+      h:
+        Math.max(...memberIds.map((id) => origMap.get(id)!.y + origMap.get(id)!.h)) -
+        Math.min(...memberIds.map((id) => origMap.get(id)!.y)),
+    };
+
+    // Resize pelos 4 cantos sobre uma caixa (elemento ou caixa do grupo):
+    // o canto oposto fica fixo; Shift mantém a proporção; mínimos 24×16.
+    const cornerBox = (
+      o: { x: number; y: number; w: number; h: number },
+      dx: number,
+      dy: number,
+      corner: string,
+      keepRatio: boolean,
+    ) => {
+      let x = o.x;
+      let y = o.y;
+      let w = o.w;
+      let h = o.h;
+      if (corner === "se") { w = o.w + dx; h = o.h + dy; }
+      if (corner === "sw") { w = o.w - dx; x = o.x + dx; h = o.h + dy; }
+      if (corner === "ne") { w = o.w + dx; h = o.h - dy; y = o.y + dy; }
+      if (corner === "nw") { w = o.w - dx; x = o.x + dx; h = o.h - dy; y = o.y + dy; }
+      if (keepRatio && o.h > 0) {
+        const ratio = o.w / o.h;
+        if (Math.abs(w - o.w) >= Math.abs(h - o.h)) {
+          const nh = Math.round(w / ratio);
+          if (corner.startsWith("n")) y += h - nh;
+          h = nh;
+        } else {
+          const nw2 = Math.round(h * ratio);
+          if (corner.endsWith("w")) x += w - nw2;
+          w = nw2;
+        }
+      }
+      const minW = 24;
+      const minH = 16;
+      if (w < minW) {
+        if (corner.endsWith("w")) x -= minW - w;
+        w = minW;
+      }
+      if (h < minH) {
+        if (corner.startsWith("n")) y -= minH - h;
+        h = minH;
+      }
+      return { x, y, w, h };
+    };
 
     const onMove = (ev: PointerEvent) => {
       // menu aberto por pressionar durante este gesto: não mover mais
@@ -958,45 +1077,49 @@ export function Editor({ post }: { post: Post }) {
         const x = snap(orig.x + dx, orig.w, xTargets);
         const y = snap(orig.y + dy, orig.h, yTargets);
         setSnapGuide({ x: x.guide, y: y.guide });
-        updateEl(el.id, { x: x.pos, y: y.pos });
+        if (memberIds.length > 1) {
+          // grupo/selecção: todos se deslocam com o mesmo delta
+          const ddx = x.pos - orig.x;
+          const ddy = y.pos - orig.y;
+          setDoc((d) => ({
+            ...d,
+            elements: d.elements.map((m) => {
+              const o = origMap.get(m.id);
+              return o ? { ...m, x: o.x + ddx, y: o.y + ddy } : m;
+            }),
+          }));
+        } else {
+          updateEl(el.id, { x: x.pos, y: y.pos });
+        }
       } else {
         setSnapGuide({ x: null, y: null });
         // Resize pelos 4 cantos: o canto oposto fica fixo.
         // "resize" (legado) = canto inferior direito.
         const corner = mode === "resize" ? "se" : mode.slice("resize-".length);
-        let x = orig.x;
-        let y = orig.y;
-        let w = orig.w;
-        let h = orig.h;
-        if (corner === "se") { w = orig.w + dx; h = orig.h + dy; }
-        if (corner === "sw") { w = orig.w - dx; x = orig.x + dx; h = orig.h + dy; }
-        if (corner === "ne") { w = orig.w + dx; h = orig.h - dy; y = orig.y + dy; }
-        if (corner === "nw") { w = orig.w - dx; x = orig.x + dx; h = orig.h - dy; y = orig.y + dy; }
-        // Shift: manter a proporção original a partir do canto ancorado.
-        if (ev.shiftKey && orig.h > 0) {
-          const ratio = orig.w / orig.h;
-          if (Math.abs(w - orig.w) >= Math.abs(h - orig.h)) {
-            const nh = Math.round(w / ratio);
-            if (corner.startsWith("n")) y += h - nh;
-            h = nh;
-          } else {
-            const nw2 = Math.round(h * ratio);
-            if (corner.endsWith("w")) x += w - nw2;
-            w = nw2;
-          }
+        if (memberIds.length > 1) {
+          // Grupo/selecção: redimensionar a caixa envolvente e escalar
+          // cada membro proporcionalmente dentro dela.
+          const nb = cornerBox(bb, dx, dy, corner, ev.shiftKey);
+          const scx = bb.w > 0 ? nb.w / bb.w : 1;
+          const scy = bb.h > 0 ? nb.h / bb.h : 1;
+          setDoc((d) => ({
+            ...d,
+            elements: d.elements.map((m) => {
+              const o = origMap.get(m.id);
+              if (!o) return m;
+              return {
+                ...m,
+                x: Math.round(nb.x + (o.x - bb.x) * scx),
+                y: Math.round(nb.y + (o.y - bb.y) * scy),
+                w: Math.max(8, Math.round(o.w * scx)),
+                h: Math.max(8, Math.round(o.h * scy)),
+              };
+            }),
+          }));
+        } else {
+          const nb = cornerBox(orig, dx, dy, corner, ev.shiftKey);
+          updateEl(el.id, { x: Math.round(nb.x), y: Math.round(nb.y), w: Math.round(nb.w), h: Math.round(nb.h) });
         }
-        // Tamanhos mínimos: o canto ancorado nunca é ultrapassado.
-        const minW = 24;
-        const minH = 16;
-        if (w < minW) {
-          if (corner.endsWith("w")) x -= minW - w;
-          w = minW;
-        }
-        if (h < minH) {
-          if (corner.startsWith("n")) y -= minH - h;
-          h = minH;
-        }
-        updateEl(el.id, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
       }
     };
     const onUp = () => {
@@ -1070,15 +1193,40 @@ export function Editor({ post }: { post: Post }) {
   function ctxDelete() {
     if (!ctxEl) return;
     beginHistory();
-    setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== ctxEl.id) }));
+    // num grupo, apagar apaga o grupo inteiro
+    if (ctxEl.groupId) {
+      const gid = ctxEl.groupId;
+      setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.groupId !== gid) }));
+      toast.push("Grupo removido");
+    } else {
+      setDoc((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== ctxEl.id) }));
+      toast.push("Elemento removido");
+    }
     setSel(null);
     setCtxMenu(null);
-    toast.push("Elemento removido");
   }
 
   function ctxDuplicate() {
     if (!ctxEl) return;
     beginHistory();
+    if (ctxEl.groupId) {
+      // duplicar o grupo inteiro, com um novo groupId partilhado
+      const gid = `grp-${++groupSeqRef.current}`;
+      const copies: CanvasElement[] = doc.elements
+        .filter((x) => x.groupId === ctxEl.groupId)
+        .map((m) => ({
+          ...m,
+          id: `el-${m.id}-c${++ctxSeqRef.current}`,
+          groupId: gid,
+          x: m.x + 16,
+          y: m.y + 16,
+        }));
+      setDoc((d) => ({ ...d, elements: [...d.elements, ...copies] }));
+      setSel(copies[0]?.id ?? null);
+      setMultiSel([]);
+      setCtxMenu(null);
+      return;
+    }
     const copy: CanvasElement = {
       ...ctxEl,
       id: `el-copy-${ctxEl.id}-${++ctxSeqRef.current}`,
@@ -1110,6 +1258,31 @@ export function Editor({ post }: { post: Post }) {
     ctxTouch();
     if (ctxEl.type === "text") updateEl(ctxEl.id, { color: c });
     else updateEl(ctxEl.id, { fill: c, ...(ctxEl.type === "graphic" ? { gradient: false } : {}) });
+  }
+
+  /* ——— agrupar / desagrupar elementos ——— */
+
+  function groupSelection() {
+    if (effIds.length < 2) return;
+    beginHistory();
+    const gid = `grp-${++groupSeqRef.current}`;
+    setDoc((d) => ({
+      ...d,
+      elements: d.elements.map((m) => (effIds.includes(m.id) ? { ...m, groupId: gid } : m)),
+    }));
+    setMultiSel([]);
+    toast.push("Elementos agrupados — movem e redimensionam juntos");
+  }
+
+  function ungroupSelection() {
+    const gid = selected?.groupId;
+    if (!gid) return;
+    beginHistory();
+    setDoc((d) => ({
+      ...d,
+      elements: d.elements.map((m) => (m.groupId === gid ? { ...m, groupId: undefined } : m)),
+    }));
+    toast.push("Grupo dissolvido");
   }
 
   /* ——— exportar ——— */
@@ -1764,6 +1937,8 @@ export function Editor({ post }: { post: Post }) {
 
             {doc.elements.map((el) => {
               const isSel = el.id === sel;
+              const isEff = effIds.includes(el.id);
+              const showOwnHandles = isSel && effIds.length === 1;
               const left = `${(el.x / post.width) * 100}%`;
               const top = `${(el.y / post.height) * 100}%`;
               const w = `${(el.w / post.width) * 100}%`;
@@ -1783,11 +1958,11 @@ export function Editor({ post }: { post: Post }) {
                   }}
                   className={cn(
                     "absolute cursor-move",
-                    isSel && "outline-2 outline-primary outline-offset-0"
+                    isEff && "outline-2 outline-primary outline-offset-0"
                   )}
-                  style={{ left, top, width: w, height: h, zIndex: isSel ? 30 : 10, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+                  style={{ left, top, width: w, height: h, zIndex: isEff ? 30 : 10, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
                 >
-                  {isSel && (
+                  {showOwnHandles && (
                     <>
                       {(
                         [
@@ -1824,6 +1999,42 @@ export function Editor({ post }: { post: Post }) {
                 </div>
               );
             })}
+
+            {/* caixa envolvente do grupo/selecção múltipla: puxadores de resize do conjunto */}
+            {selBox && selected && (
+              <div
+                className="pointer-events-none absolute z-30"
+                style={{
+                  left: `${(selBox.x / post.width) * 100}%`,
+                  top: `${(selBox.y / post.height) * 100}%`,
+                  width: `${(selBox.w / post.width) * 100}%`,
+                  height: `${(selBox.h / post.height) * 100}%`,
+                }}
+              >
+                <div className="absolute inset-0 outline-2 outline-primary outline-offset-0" />
+                {(
+                  [
+                    { c: "nw", pos: { left: 0, top: 0 }, tr: "translate(-50%,-50%)", cur: "cursor-nwse-resize", label: "Redimensionar o grupo pelo canto superior esquerdo" },
+                    { c: "ne", pos: { right: 0, top: 0 }, tr: "translate(50%,-50%)", cur: "cursor-nesw-resize", label: "Redimensionar o grupo pelo canto superior direito" },
+                    { c: "sw", pos: { left: 0, bottom: 0 }, tr: "translate(-50%,50%)", cur: "cursor-nesw-resize", label: "Redimensionar o grupo pelo canto inferior esquerdo" },
+                    { c: "se", pos: { right: 0, bottom: 0 }, tr: "translate(50%,50%)", cur: "cursor-nwse-resize", label: "Redimensionar o grupo pelo canto inferior direito" },
+                  ] as const
+                ).map((hd) => (
+                  <span
+                    key={hd.c}
+                    role="button"
+                    aria-label={hd.label}
+                    title="Arrasta para redimensionar o grupo · Shift mantém a proporção"
+                    onPointerDown={(e) => startGesture(e, selected, `resize-${hd.c}`)}
+                    className={`pointer-events-auto absolute z-10 h-3.5 w-3.5 rounded-sm border-2 border-white bg-primary shadow ${hd.cur}`}
+                    style={{ ...hd.pos, transform: hd.tr, touchAction: "none" }}
+                  />
+                ))}
+                <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white tnum">
+                  {selected.groupId ? "Grupo" : "Selecção"} · {selEls.length} elementos · {Math.round(selBox.w)}×{Math.round(selBox.h)}
+                </span>
+              </div>
+            )}
           </div>
           </div>
 
@@ -1929,6 +2140,9 @@ export function Editor({ post }: { post: Post }) {
                 setSel={setSel}
                 outOfBounds={outOfBounds}
                 textOverflow={textOverflow}
+                effCount={effIds.length}
+                onGroup={groupSelection}
+                onUngroup={ungroupSelection}
                 applyBrand={applyBrand}
                 onReplaceImage={() => replaceRef.current?.click()}
                 onRemoveBackground={removeBackground}
@@ -2386,6 +2600,32 @@ export function Editor({ post }: { post: Post }) {
                 className="w-full accent-primary"
               />
             </div>
+
+            {(ctxEl.groupId || effIds.length > 1) && (
+              <div className="border-t border-border pt-3">
+                {ctxEl.groupId ? (
+                  <button
+                    onClick={() => {
+                      ungroupSelection();
+                      setCtxMenu(null);
+                    }}
+                    className="flex h-8 w-full items-center justify-center rounded-lg border border-border text-xs font-bold text-ink transition hover:border-ink-2/60"
+                  >
+                    Desagrupar grupo
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      groupSelection();
+                      setCtxMenu(null);
+                    }}
+                    className="flex h-8 w-full items-center justify-center rounded-lg border border-primary/50 bg-primary-soft text-xs font-bold text-primary transition hover:border-primary"
+                  >
+                    Agrupar selecção ({effIds.length} elementos)
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-1.5 border-t border-border pt-3">
               <button
@@ -2916,6 +3156,9 @@ function PropsPanel({
   onReplaceImage,
   onRemoveBackground,
   format,
+  effCount,
+  onGroup,
+  onUngroup,
 }: {
   selected: CanvasElement | null;
   doc: CanvasDoc;
@@ -2934,6 +3177,9 @@ function PropsPanel({
   onReplaceImage: () => void;
   onRemoveBackground: () => void;
   format?: { label: string; w: number; h: number };
+  effCount: number;
+  onGroup: () => void;
+  onUngroup: () => void;
 }) {
   const brandColors = brand ? [brand.primary_color, brand.secondary_color, brand.accent_color] : null;
   if (!selected) {
@@ -3013,6 +3259,8 @@ function PropsPanel({
 
         <p className="text-xs text-ink-2">
           Seleciona um elemento no canvas para editar as suas propriedades.
+          {" "}Com <b>Shift+clique</b> seleccionas vários e podes agrupá-los para
+          mover e redimensionar juntos.
         </p>
       </div>
     );
@@ -3047,21 +3295,44 @@ function PropsPanel({
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-bold uppercase tracking-wider text-ink-2">
           {selected.type === "text" ? "Texto" : selected.type === "image" ? "Imagem" : "Forma"}
+          {selected.groupId ? " · grupo" : effCount > 1 ? ` · ${effCount} seleccionados` : ""}
         </p>
-        <button
-          onClick={() => {
-            beginHistory();
-            setDoc({ ...doc, elements: doc.elements.filter((x) => x.id !== selected.id) });
-            setSel(null);
-          }}
-          className="text-ink-2 hover:text-bad"
-          aria-label="Apagar elemento"
-        >
-          <IconTrash width={15} height={15} />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {selected.groupId ? (
+            <button
+              onClick={onUngroup}
+              className="rounded-lg border border-border px-2 py-1 text-[11px] font-bold text-ink-2 transition hover:border-ink-2/60 hover:text-ink"
+            >
+              Desagrupar
+            </button>
+          ) : effCount > 1 ? (
+            <button
+              onClick={onGroup}
+              className="rounded-lg border border-primary/50 bg-primary-soft px-2 py-1 text-[11px] font-bold text-primary transition hover:border-primary"
+            >
+              Agrupar ({effCount})
+            </button>
+          ) : null}
+          <button
+            onClick={() => {
+              beginHistory();
+              if (selected.groupId) {
+                const gid = selected.groupId;
+                setDoc({ ...doc, elements: doc.elements.filter((x) => x.groupId !== gid) });
+              } else {
+                setDoc({ ...doc, elements: doc.elements.filter((x) => x.id !== selected.id) });
+              }
+              setSel(null);
+            }}
+            className="text-ink-2 hover:text-bad"
+            aria-label="Apagar elemento"
+          >
+            <IconTrash width={15} height={15} />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-2">

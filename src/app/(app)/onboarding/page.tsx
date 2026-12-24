@@ -25,7 +25,7 @@ const OBJETIVOS = [
   "Fidelizar clientes",
   "Anunciar promoções",
   "Criar uma marca",
-  " crescer seguidores",
+  "Crescer seguidores",
 ];
 
 const CORES = ["#4F46E5", "#FF6B4A", "#10B981", "#D97706", "#DB2777", "#1D3557"];
@@ -100,11 +100,23 @@ export default function OnboardingPage() {
 
     // UPSERT (não UPDATE): quem entrou com Google pode não ter linha em
     // `profiles`; um UPDATE afectaria 0 linhas sem erro e o gate voltava a
-    // mandar para o onboarding em cada login. Só tocar em onboarding_done
-    // para não apagar o nome guardado no registo.
-    const { error: upErr } = await supabase
+    // mandar para o onboarding em cada login. Guardar também a área e o
+    // objectivo (templates passam a ser ordenados por relevância para o
+    // sector). As colunas novas podem ainda não existir em produção —
+    // se o upsert completo falhar, repetir só com onboarding_done.
+    const sectorFields = {
+      business_sector: negocio || null,
+      objective: objetivo || null,
+      social_networks: redes,
+    };
+    let { error: upErr } = await supabase
       .from("profiles")
-      .upsert({ id: user.id, onboarding_done: true }, { onConflict: "id" });
+      .upsert({ id: user.id, onboarding_done: true, ...sectorFields }, { onConflict: "id" });
+    if (upErr) {
+      ({ error: upErr } = await supabase
+        .from("profiles")
+        .upsert({ id: user.id, onboarding_done: true }, { onConflict: "id" }));
+    }
     if (upErr) {
       setSaving(false);
       setError("Não foi possível guardar as definições.");
@@ -126,6 +138,7 @@ export default function OnboardingPage() {
       const { error: brandErr } = await supabase.from("brands").insert({
         owner_id: user.id,
         name: marca.trim(),
+        sector: negocio || null,
         primary_color: cor,
         secondary_color: "#FF6B4A",
         accent_color: "#172033",
@@ -190,7 +203,7 @@ export default function OnboardingPage() {
               <h2 className="display text-xl font-extrabold">Qual o teu objetivo?</h2>
               <div className="flex flex-wrap gap-2.5 mt-4">
                 {OBJETIVOS.map((o) => (
-                  <Chip key={o} active={objetivo === o} onClick={() => setObjetivo(o.trim())}>
+                  <Chip key={o} active={objetivo === o.trim()} onClick={() => setObjetivo(o.trim())}>
                     {o.trim()}
                   </Chip>
                 ))}
@@ -202,11 +215,16 @@ export default function OnboardingPage() {
             <Button
               size="lg"
               className="w-full"
-              disabled={!negocio}
+              disabled={!negocio || !objetivo || redes.length === 0}
               onClick={() => setStep(2)}
             >
               Continuar
             </Button>
+            {(!negocio || !objetivo || redes.length === 0) && (
+              <p className="text-center text-xs text-ink-2">
+                Escolhe o tipo de negócio, pelo menos uma rede e o teu objectivo.
+              </p>
+            )}
           </div>
         )}
 

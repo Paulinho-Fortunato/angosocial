@@ -9,7 +9,7 @@ import { Stamp } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { cn, formatDate } from "@/lib/utils";
 import type { CanvasDoc } from "@/lib/types";
-import { IconPlus, IconCheck, IconX, IconUsers, IconAlert } from "@/components/icons";
+import { IconPlus, IconCheck, IconX, IconUsers, IconAlert, IconSend, IconShield } from "@/components/icons";
 
 type Member = {
   id: string;
@@ -55,6 +55,28 @@ const ROLE_META: Record<string, { label: string; cls: string }> = {
 };
 
 const AVATAR_COLORS = ["#4F46E5", "#FF6B4A", "#10B981", "#D97706", "#8B5CF6", "#1D3557"];
+
+/** Cabeçalho de secção uniforme em todos os cartões desta página:
+ * chip com ícone + título em caixa alta legível + acção à direita. */
+function SectionHeader({
+  icon,
+  title,
+  right,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  right?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-2.5 border-b border-border px-5 py-3.5">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+        {icon}
+      </span>
+      <h3 className="text-[13px] font-extrabold uppercase tracking-widest text-ink">{title}</h3>
+      {right && <div className="ml-auto">{right}</div>}
+    </div>
+  );
+}
 
 export function TeamClient({
   members,
@@ -152,17 +174,18 @@ export function TeamClient({
       <div className="space-y-6">
         {/* membros */}
         <div className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-card)]">
-          <div className="flex items-center justify-between border-b border-border px-5 py-4">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-widest text-muted-foreground">
-              <IconUsers size={16} /> Membros
-            </h2>
-            <button
-              onClick={() => setInviting(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition hover:opacity-90"
-            >
-              <IconPlus size={14} /> Convidar
-            </button>
-          </div>
+          <SectionHeader
+            icon={<IconUsers size={15} />}
+            title="Membros"
+            right={
+              <button
+                onClick={() => setInviting(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition hover:opacity-90"
+              >
+                <IconPlus size={14} /> Convidar
+              </button>
+            }
+          />
 
           {members.length === 0 ? (
             <p className="p-6 text-sm text-muted-foreground">
@@ -200,7 +223,15 @@ export function TeamClient({
 
         {invitations.length > 0 && (
           <div className="card overflow-hidden">
-            <h3 className="border-b border-border px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-muted-foreground">Convites pendentes</h3>
+            <SectionHeader
+              icon={<IconSend size={15} />}
+              title="Convites pendentes"
+              right={
+                <span className="tnum rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-extrabold text-warn">
+                  {invitations.length}
+                </span>
+              }
+            />
             <ul className="divide-y divide-border">
               {invitations.map((invite) => (
                 <li key={invite.id} className="flex items-center gap-3 px-5 py-3">
@@ -221,9 +252,9 @@ export function TeamClient({
         )}
 
         {/* permissões explicadas */}
-        <div className="card space-y-3 p-5">
-          <h3 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">O que cada papel faz</h3>
-          <ul className="space-y-2 text-sm text-muted-foreground">
+        <div className="card overflow-hidden">
+          <SectionHeader icon={<IconShield size={15} />} title="O que cada papel faz" />
+          <ul className="space-y-2 p-5 text-sm text-muted-foreground">
             <li><b className="text-foreground">Editor</b> — cria e edita publicações, envia para revisão.</li>
             <li><b className="text-foreground">Revisor</b> — aprova ou rejeita com comentário.</li>
             <li><b className="text-foreground">Administrador</b> — tudo, incluindo marcas e projeto.</li>
@@ -234,13 +265,19 @@ export function TeamClient({
 
       <div className="space-y-6">
       {/* fila de aprovação */}
-      <div className="card h-fit space-y-4 p-5">
-        <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-widest text-muted-foreground">
-          <IconAlert size={16} /> Fila de aprovação
-          {reviews.length > 0 && (
-            <span className="tnum rounded-full bg-accent px-2 py-0.5 text-[11px] text-white">{reviews.length}</span>
-          )}
-        </h2>
+      <div className="card h-fit overflow-hidden">
+        <SectionHeader
+          icon={<IconAlert size={15} />}
+          title="Fila de aprovação"
+          right={
+            reviews.length > 0 ? (
+              <span className="tnum rounded-full bg-accent px-2 py-0.5 text-[11px] font-extrabold text-white">
+                {reviews.length}
+              </span>
+            ) : undefined
+          }
+        />
+        <div className="space-y-4 p-5">
 
         {reviews.length === 0 ? (
           <div className="ruled rounded-xl border border-border p-5 text-center text-sm text-muted-foreground">
@@ -283,13 +320,13 @@ export function TeamClient({
             ))}
           </div>
         )}
+        </div>
       </div>
 
       {/* decididas recentes */}
-      <div className="card space-y-3 p-5">
-        <h3 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">
-          Decididas recentes
-        </h3>
+      <div className="card overflow-hidden">
+        <SectionHeader icon={<IconCheck size={15} />} title="Decididas recentes" />
+        <div className="space-y-3 p-5">
         {decided.length === 0 ? (
           <p className="text-sm text-muted-foreground">Ainda sem decisões registadas.</p>
         ) : (
@@ -314,6 +351,7 @@ export function TeamClient({
             ))}
           </div>
         )}
+        </div>
       </div>
       </div>
 
@@ -386,7 +424,10 @@ export function TeamClient({
             onSubmit={(e) => { e.preventDefault(); invite(new FormData(e.currentTarget)); }}
             className="card w-full max-w-md space-y-4"
           >
-            <h2 className="text-lg font-extrabold">Gerar link de convite</h2>
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary-soft text-primary"><IconSend size={17} /></span>
+              <h2 className="text-lg font-extrabold">Gerar link de convite</h2>
+            </div>
             <p className="text-sm text-muted-foreground">O link activa a conta ao ser aberto, sem envio de código por email. É de uso único e expira conforme o prazo configurado no Supabase Auth. Partilha-o apenas em privado.</p>
             <label className="block space-y-1.5">
               <span className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">Email</span>
@@ -428,8 +469,11 @@ export function TeamClient({
         <div className="fixed inset-0 z-[60] grid place-items-center bg-black/45 p-4" onClick={() => setGeneratedInvite(null)}>
           <section role="dialog" aria-modal="true" aria-labelledby="invite-link-title" onClick={(e) => e.stopPropagation()} className="card w-full max-w-lg space-y-4">
             <div>
-              <h2 id="invite-link-title" className="text-lg font-extrabold">Link pronto para partilhar</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Para {generatedInvite.email}. Não publiques este link: quem o possuir pode aceitar o convite.</p>
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-ok/15 text-ok"><IconCheck size={17} /></span>
+                <h2 id="invite-link-title" className="text-lg font-extrabold">Link pronto para partilhar</h2>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">Para {generatedInvite.email}. Não publiques este link: quem o possuir pode aceitar o convite.</p>
             </div>
             <textarea readOnly rows={4} value={generatedInvite.link} className="input h-auto w-full break-all font-mono text-xs" aria-label="Link de convite" />
             <p className="text-xs text-muted-foreground">O link é de uso único; a validade segue a configuração de expiração do Supabase Auth.</p>

@@ -627,3 +627,42 @@ O autoguardado era obrigatório e contínuo. Agora:
   quase sem mover; vibração breve no telemóvel; arrastar cancela;
   durante o gesto o elemento não se move). Botão direito continua
   a abrir o mesmo menu no desktop.
+
+### Headers uniformes, apagar conteúdos, onboarding de sector, grupos no editor e super-painel admin
+
+- Headers de secção uniformizados (chip de ícone + barra de destaque):
+  Equipa (todos os cartões e modais de convite incluídos), Definições
+  (5 cartões) e detalhe do dia no Calendário. Os H1 de página já eram
+  consistentes entre rotas.
+- Conteúdos: **apagar publicação** na grade e na lista, com
+  confirmação em dois passos ("Apagar mesmo / Não") e remoção
+  imediata da vista.
+- Onboarding: correcção do objectivo "Crescer seguidores" (espaço à
+  frente no texto impedia o estado activo da opção); Continuar exige
+  tipo de negócio + ≥1 rede + objectivo; a área/objectivo/redes são
+  guardados em `profiles` (migração `202612240002`, aplicada em
+  staging — grants de coluna incluídos; produção pendente de
+  confirmação) com fallback seguro se as colunas ainda não existirem,
+  e `brands.sector` passa a receber a área. Templates: sem pesquisa,
+  os modelos da área do utilizador aparecem primeiro (chip "Ordenado
+  para a tua área").
+- Editor — **agrupar elementos**: `groupId` em `CanvasElement`;
+  Shift+clique faz selecção múltipla; agrupar/desagrupar no painel de
+  propriedades e no menu de pressionar; grupo move-se junto (com
+  snap), redimensiona pela caixa envolvente (4 cantos, Shift =
+  proporção), apaga/duplica como unidade. Caixa do grupo com
+  puxadores próprios e etiqueta "Grupo · N elementos".
+- **Super-painel admin** (`/admin`, grupo "Administração" na sidebar
+  só para `role='admin'`): estatísticas do site (utilizadores, pagos,
+  admins, publicações, templates, marcas, projectos, convites
+  pendentes), utilizadores com **ID único AS-XXXXXXXX** (derivado do
+  UUID, também visível em Definições), pesquisa, **activar/remover
+  PRO** (profiles.plan + subscriptions), conceder/remover admin e
+  eliminar contas — tudo via `/api/admin/users` a verificar o papel
+  no servidor com service-role (`src/lib/admin-server.ts`).
+  Templates oficiais via `/api/admin/templates`: criar a partir de
+  uma publicação (categoria livre = qualquer mercado), editar
+  nome/categoria, activar/desactivar, PRO/grátis, apagar. `Profile`
+  ganha `role`; proxy protege `/admin`.
+- Validação: typecheck limpo, lint 0 erros, build OK com stub
+  restaurado. Migração de sector aplicada só em staging.

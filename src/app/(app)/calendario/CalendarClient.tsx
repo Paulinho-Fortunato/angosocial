@@ -166,7 +166,8 @@ export function CalendarClient({ items }: { items: CalItem[] }) {
 
           {/* day detail ledger card */}
           <div className="card h-fit space-y-3">
-            <h3 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">
+            <h3 className="flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-widest text-ink">
+              <span className="h-4 w-1 shrink-0 rounded-full bg-primary" aria-hidden />
               {selected
                 ? new Date(Number(selected.split("-")[0]), Number(selected.split("-")[1]), Number(selected.split("-")[2]))
                     .toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" })

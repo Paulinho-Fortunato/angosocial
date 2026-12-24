@@ -5,15 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/toast";
-import { cn } from "@/lib/utils";
+import { cn, userCode } from "@/lib/utils";
 import { IconCheck, IconSun, IconMoon, IconLink, IconTrash, IconShield, IconZap } from "@/components/icons";
 
 export function SettingsClient({
+  userId,
   email,
   fullName,
   plan,
   status,
 }: {
+  userId: string;
   email: string;
   fullName: string;
   plan: string;
@@ -78,7 +80,7 @@ export function SettingsClient({
     <div className="grid max-w-4xl gap-6 md:grid-cols-2">
       {/* conta */}
       <form onSubmit={(e) => { e.preventDefault(); saveProfile(new FormData(e.currentTarget)); }} className="card space-y-4 p-5">
-        <h2 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">Conta</h2>
+        <h2 className="flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-widest text-ink"><span className="h-4 w-1 rounded-full bg-primary" aria-hidden />Conta</h2>
         <label className="block space-y-1.5">
           <span className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">Nome</span>
           <input name="full_name" defaultValue={fullName} className="input w-full" placeholder="O teu nome" />
@@ -87,6 +89,15 @@ export function SettingsClient({
           <span className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">Email</span>
           <input value={email} disabled className="input w-full opacity-60" />
         </label>
+        {userId && (
+          <p className="flex items-center gap-2 text-xs text-ink-2">
+            O teu ID AngoSocial:
+            <span className="tnum rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-extrabold text-ink">
+              {userCode(userId)}
+            </span>
+            <span className="text-ink-2/70">(usa-o no suporte e com o administrador)</span>
+          </p>
+        )}
         <button type="submit" disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-60">
           {saved ? <IconCheck size={16} /> : null}
           {saving ? "A guardar…" : saved ? "Guardado" : "Guardar alterações"}
@@ -95,7 +106,7 @@ export function SettingsClient({
 
       {/* plano */}
       <div className="card space-y-4 p-5">
-        <h2 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">Plano</h2>
+        <h2 className="flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-widest text-ink"><span className="h-4 w-1 rounded-full bg-primary" aria-hidden />Plano</h2>
         <div className="ruled rounded-xl border border-border p-4">
           <div className="flex items-center justify-between">
             <div>
@@ -119,7 +130,7 @@ export function SettingsClient({
 
       {/* aparência */}
       <div className="card space-y-4 p-5">
-        <h2 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">Aparência</h2>
+        <h2 className="flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-widest text-ink"><span className="h-4 w-1 rounded-full bg-primary" aria-hidden />Aparência</h2>
         <div className="flex gap-3">
           {([
             { key: "light", label: "Claro", icon: IconSun },
@@ -143,7 +154,7 @@ export function SettingsClient({
 
       {/* ligações */}
       <div className="card space-y-4 p-5">
-        <h2 className="text-sm font-extrabold uppercase tracking-widest text-muted-foreground">Ligações</h2>
+        <h2 className="flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-widest text-ink"><span className="h-4 w-1 rounded-full bg-primary" aria-hidden />Ligações</h2>
         {([
           { key: "instagram", label: "Instagram", color: "#E1306C" },
           { key: "facebook", label: "Facebook", color: "#1877F2" },
@@ -179,7 +190,7 @@ export function SettingsClient({
 
       {/* sessão */}
       <div className="card space-y-4 p-5 md:col-span-2">
-        <h2 className="text-sm font-extrabold uppercase tracking-widest text-bad">Zona sensível</h2>
+        <h2 className="flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-widest text-bad"><span className="h-4 w-1 rounded-full bg-bad" aria-hidden />Zona sensível</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">Termina a sessão neste dispositivo.</p>
           <button onClick={signOut} className="inline-flex h-10 items-center gap-2 rounded-xl border border-bad px-4 text-sm font-bold text-bad transition hover:bg-bad hover:text-white">

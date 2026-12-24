@@ -17,6 +17,7 @@ export default async function DefinicoesPage() {
       </div>
 
       <SettingsClient
+        userId={user?.id ?? ""}
         email={user?.email ?? ""}
         fullName={(profile as { full_name?: string } | null)?.full_name ?? ""}
         plan={(sub as { plan?: string } | null)?.plan ?? "free"}
