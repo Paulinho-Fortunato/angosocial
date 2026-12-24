@@ -343,9 +343,19 @@ export function ConnectionsClient({
       <Card className="p-5">
         <h2 className="text-[15px] font-extrabold">Publicação automática</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-ink-2">
-          Ainda não publicamos directamente nas redes: a Meta exige revisão da app para{" "}
-          <code className="rounded bg-surface-2 px-1">instagram_content_publish</code>. Até lá, exportas do editor e
-          publicas na app oficial. A autorização desta página serve para ler os dados permitidos pela Meta.
+          Já podes publicar no Instagram a partir do editor (tab «Legenda») e da lista de
+          conteúdos — com a conta ligada acima, o AngoSocial renderiza a imagem, guarda-a
+          publicamente e publica pela Graph API com o token que só vive no servidor. Para
+          publicar sozinho à hora agendada, usa «Publicar automaticamente» com a data
+          escolhida: a imagem fica guardada nesse momento e sai à hora marcada, mesmo com
+          o telemóvel desligado.
+        </p>
+        <p className="mt-1.5 text-[12px] leading-relaxed text-ink-2">
+          A Meta exige a permissão{" "}
+          <code className="rounded bg-surface-2 px-1">instagram_content_publish</code> aprovada
+          na configuração de Unified Login da app; contas com papel na app Meta funcionam
+          antes da revisão, as restantes só depois da aprovação. Se a publicação falhar, o
+          motivo exacto fica registado na publicação (editor e lista de conteúdos).
         </p>
       </Card>
     </div>

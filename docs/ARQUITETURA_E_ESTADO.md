@@ -835,3 +835,47 @@ O autoguardado era obrigatório e contínuo. Agora:
   (1 warning pré-existente: `val` não usado em analytics), build OK
   com stub restaurado; smoke local: ambas redirecionam ao login sem
   sessão (307), sem 500.
+
+## Publicação automática no Instagram (2026-12-24)
+
+Publicar e agendar directamente na conta Instagram ligada (Unified
+Login em `meta-oauth`), sem sair do editor:
+
+- **Edge Function `social-publish`** (só no Supabase; código versionado
+  em `supabase/functions/social-publish/index.ts`, `verify_jwt:false`
+  com validação manual — JWT do utilizador na acção `publicar`,
+  header `x-cron-secret` == secret `SOCIAL_CRON_SECRET` na acção
+  `publicar-agendados`):
+  - `publicar {post_id}`: cria media container (imagem única ou
+    carrossel), espera `FINISHED`, publica via Graph `v27.0` com o
+    token de `social_accounts` (nunca sai do servidor), posta o
+    primeiro comentário (best-effort) e marca `status=publicada`,
+    `published_at`, `published_media_id`. Erros têm tradução PT
+    accionável (token expirado, permissão/revisão da Meta pendente,
+    imagem ilegível) gravada em `posts.publish_error`.
+  - `publicar-agendados`: publica os `status='agendada'` vencidos
+    (máx. 10 por chamada); chamado de minuto em minuto pelo pg_cron.
+- **Browser** (`src/lib/publish.ts`): a Graph API só publica a partir
+  de URLs públicos, por isso renderiza cada página (`renderToBlob`),
+  guarda os JPGs no bucket público **`published-media`** (pasta por
+  utilizador, escrita só do dono) e grava as URLs em
+  `posts.media_urls` antes de chamar a função. Para agendamentos a
+  imagem é a do momento em que se agenda (o servidor não renderiza).
+- **Migração `202612240004_auto_publish`**: colunas `media_urls`,
+  `published_at`, `published_media_id`, `publish_error` em `posts`;
+  índice parcial de agendadas; bucket `published-media` público com
+  políticas read-pública/write-dono; pg_cron `publicar-instagram-agendados`
+  + pg_net a chamar a função com segredos do Vault
+  (`social_cron_secret`, `supabase_publishable_key`). A URL do cron
+  tem a ref do projecto escrita — ao aplicar noutro projecto, trocar.
+- **UI**: painel «Publicação automática · Instagram» na tab Legenda
+  do editor (conta ligada/expirada, publicar agora, publicar
+  automaticamente na data escolhida, último erro) e botão de
+  publicar + erro na lista de conteúdos. Substitui a nota antiga
+  «publicação direta chega numa fase futura».
+- **Validação**: aplicado e testado primeiro em staging
+  (ydzkehpjmhmagdjosmww): cron 200 vazio, segredo errado 401, sem JWT
+  401. Depois em produção (qioynwnxerzmmouznukv) com confirmação.
+- **Limite Meta**: contas com papel na app Meta publicam já; contas
+  fora dos papéis exigem `instagram_content_publish` aprovada na
+  revisão da app — o erro exacto aparece na publicação.

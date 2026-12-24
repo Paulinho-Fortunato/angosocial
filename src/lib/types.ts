@@ -181,6 +181,12 @@ export interface Post {
   link: string | null;
   status: PostStatus;
   scheduled_at: string | null;
+  /** URLs públicas (bucket published-media) das imagens renderizadas
+   *  para publicação automática no Instagram; null até renderizar. */
+  media_urls?: string[] | null;
+  published_at?: string | null;
+  published_media_id?: string | null;
+  publish_error?: string | null;
   thumb_url: string | null;
   created_at: string;
   updated_at: string;

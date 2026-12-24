@@ -66,14 +66,17 @@ export type SocialStatus = {
   nota: string;
 };
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
+async function call<T>(
+  body: Record<string, unknown>,
+  fnSlug = "social-import"
+): Promise<T> {
   const supabase = createClient();
   const {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) throw Object.assign(new Error("Sessão expirada. Entra outra vez."), { code: "sem_sessao" });
 
-  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/social-import`, {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/${fnSlug}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${session.access_token}`,
@@ -118,6 +121,16 @@ export async function socialOAuthStart() {
 
 export const socialMetricas = () =>
   call<{ ok: boolean; resultados: PublicRead[] }>({ action: "metricas" });
+
+/** Publica já a publicação no Instagram (Edge Function social-publish:
+ *  usa o token guardado no servidor; requer media_urls já guardados
+ *  na BD — ver src/lib/publish.ts). Erros da função chegam como
+ *  mensagens prontas a mostrar ao utilizador. */
+export const socialPublicar = (postId: string) =>
+  call<{ ok: boolean; media_id?: string; permalink?: string }>(
+    { action: "publicar", post_id: postId },
+    "social-publish"
+  );
 
 export const socialDesligar = (id: string) => call<{ ok: boolean }>({ action: "desligar", id });
 
