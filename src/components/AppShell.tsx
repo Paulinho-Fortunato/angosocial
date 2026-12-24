@@ -359,34 +359,40 @@ export function AppShell({
               )}
             </button>
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-[min(330px,calc(100vw-2rem))] card p-1.5 shadow-[var(--shadow-card)] z-50">
-                <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-ink-2">
+              // No telemóvel o painel é fixo à largura do ecrã (inset-x-4):
+              // ancorado ao sino (que NÃO está na extremidade direita — tem
+              // o avatar à direita) ficava cortado à esquerda fora do ecrã.
+              // Em ≥sm volta a ser dropdown absoluto ancorado ao sino.
+              <div className="fixed inset-x-4 top-[4.5rem] z-50 flex max-h-[calc(100dvh-6rem)] flex-col card p-1.5 shadow-[var(--shadow-card)] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-[70dvh] sm:w-[min(340px,calc(100vw-2rem))]">
+                <p className="shrink-0 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-ink-2">
                   Notificações
                 </p>
-                {notifications.length === 0 && (
-                  <p className="px-3 py-4 text-sm text-ink-2">Sem notificações.</p>
-                )}
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={cn(
-                      "px-3 py-2.5 rounded-lg hover:bg-surface-2 text-sm",
-                      !n.read && "bg-primary-soft/60"
-                    )}
-                  >
-                    <p className="leading-snug">
-                      {!n.read && (
-                        <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full bg-accent mr-1.5 align-middle" />
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                  {notifications.length === 0 && (
+                    <p className="px-3 py-4 text-sm text-ink-2">Sem notificações.</p>
+                  )}
+                  {notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={cn(
+                        "px-3 py-2.5 rounded-lg hover:bg-surface-2 text-sm",
+                        !n.read && "bg-primary-soft/60"
                       )}
-                      {n.body}
-                    </p>
-                    <p className="text-xs text-ink-2 mt-1">{relativeTime(n.created_at)}</p>
-                  </div>
-                ))}
+                    >
+                      <p className="leading-snug">
+                        {!n.read && (
+                          <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full bg-accent mr-1.5 align-middle" />
+                        )}
+                        {n.body}
+                      </p>
+                      <p className="text-xs text-ink-2 mt-1">{relativeTime(n.created_at)}</p>
+                    </div>
+                  ))}
+                </div>
                 {unread > 0 && (
                   <button
                     onClick={markAllRead}
-                    className="w-full px-3 py-2 mt-1 border-t border-border text-xs font-bold text-primary hover:bg-surface-2 rounded-b-lg transition-colors"
+                    className="w-full shrink-0 px-3 py-2 mt-1 border-t border-border text-xs font-bold text-primary hover:bg-surface-2 rounded-b-lg transition-colors"
                   >
                     Marcar todas como lidas
                   </button>
@@ -420,7 +426,7 @@ export function AppShell({
               <IconChevronDown width={14} height={14} className="text-ink-2" />
             </button>
             {acctOpen && (
-              <div className="absolute right-0 mt-2 w-60 card p-1.5 shadow-[var(--shadow-card)] z-50">
+              <div className="absolute right-0 mt-2 w-[min(15rem,calc(100vw-2rem))] max-h-[calc(100dvh-6rem)] overflow-y-auto card p-1.5 shadow-[var(--shadow-card)] z-50">
                 <div className="px-3 py-2.5 border-b border-border mb-1">
                   <p className="text-sm font-bold truncate">{profile.full_name}</p>
                   <p className="text-xs text-ink-2 capitalize">Plano {profile.plan}</p>
