@@ -53,7 +53,7 @@ export function AuthLayout({
                 {[
                   "Textos, cores e imagens editáveis",
                   "Exporta PNG/JPG em segundos",
-                  "Sem publicação automática — o calendário organiza",
+                  "Publica e agenda no Instagram sem sair do editor",
                 ].map((t) => (
                   <li key={t} className="flex gap-2.5 items-start">
                     <span className="text-primary mt-0.5 shrink-0">
