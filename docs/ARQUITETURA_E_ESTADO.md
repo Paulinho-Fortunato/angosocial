@@ -450,3 +450,88 @@ O autoguardado era obrigatório e contínuo. Agora:
 - Zero código tocado (mesmos caminhos; `alt=""` e wordmark HTML
   inalterados). Reversão: `git revert <commit>` repõe o símbolo "A"
   do PR #11. Publicação só após confirmação explícita do utilizador.
+
+### Glow-up homepage + relatório das 15 personas (visual + fricções)
+
+- Com base no relatório exploratório (15 personas sintéticas) e nos
+  ecrãs assinalados pelo utilizador, âmbito aprovado: glow-up visual
+  + correcções de fricção, **começando pela homepage** (sidebar/
+  topbar da app ficam para a ronda seguinte; preview ampliada dos
+  templates não foi incluída).
+- Homepage: header com blur/backdrop mais definido; hero com brilho
+  suave atrás da preview e chip "Template editável"; microcópia
+  honesta nos CTAs ("sem cartão · conta em ~1 min para editares" no
+  hero/final, "abre o editor depois da conta gratuita" no editor,
+  "o calendário não publica automaticamente" no planeamento).
+  Galeria (TemplatesShowcase): setas de scroll no desktop, hint de
+  swipe no mobile, cartões ligam a `/templates?template=<id>` e
+  badge "Grátis" em verde consistente.
+- Templates: pesquisa por **tokens normalizados** (sem acentos,
+  story/stories uniformizado) sobre nome+categoria+tags+**texto dos
+  designs** (extraído dos elementos de texto do canvas) com ranking
+  por correspondência — "promoção roupa" e "sumo" já encontram
+  resultados; estado vazio com sugestões de categoria. Badge
+  "Grátis" nos cartões não-premium. Anónimo: botão diz "Criar conta
+  grátis para usar", toast nos favoritos, e o template escolhido é
+  **preservado** (sessionStorage + parâmetro `?template=`) e abre no
+  editor após o registo/sessão. Grelha 1 coluna <420px, hint de
+  swipe nas categorias, placeholder com exemplos.
+- Ajuda: pesquisa **ao vivo** (filtra artigos por tokens, contagem
+  de resultados, estado vazio com limpar, detalhes abertos durante
+  a pesquisa, "Mais procurados" oculto ao pesquisar).
+- Cabeçalhos de Templates/Ajuda/Planos passam a usar o símbolo M
+  (`/logo.svg`) em vez da antiga letra "A" em tile.
+- Validação: typecheck limpo, lint 0 erros/214 warnings (baseline),
+  build local com stub de fonte restaurado (diff zero), teste de
+  réplica da lógica de pesquisa nos casos das personas
+  (promoção roupa/sumo/story/stories/sem acento/sem resultado).
+  Sem alterações a Supabase, dados ou fluxos de convite.
+
+### Sidebar agrupada + topbar (mesma ronda, PR #13)
+
+- Sidebar desktop e gaveta mobile passam a usar `NAV_GROUPS`
+  (Geral: Dashboard/Calendário/Meus conteúdos · Criar: Criar
+  publicação/Templates/Ferramentas/AngoSocial AI/Ideias/Imagem ·
+  Análise: Concorrentes/Ligações/Analytics · Espaço de trabalho:
+  Biblioteca/Projetos/Marcas · Conta: Equipa/Definições) — os 17
+  destinos mantêm-se; o título do grupo fica em destaque quando
+  contém a rota activa. Gaveta mobile ganha rodapé com Ajuda.
+- Topbar: fundo translúcido com blur (consistente com a homepage);
+  placeholder honesto "Pesquisar nos teus conteúdos…" (a pesquisa
+  vai a `/conteudos?q=`, que o PostsClient sincroniza — pesquisa
+  global de templates/projetos não existe ainda); atalho
+  **Ctrl/Cmd+K** foca o campo (dica "Ctrl+K" visível); selector de
+  marca visível desde `lg` e com a cor da marca **seleccionada**
+  (antes usava sempre a 1ª marca); botão de conta mostra o primeiro
+  nome em ecrãs largos; tooltips em notificações/ajuda; dropdown
+  de notificações limitado a `100vw-2rem`.
+- Validação: typecheck limpo (após corrigir `full_name` nullable),
+  lint 0 erros/214 warnings, build local com stub restaurado.
+
+### Telas de auth redesenhadas + Google (Supabase OAuth) + demo renovado
+
+- Novo `AuthLayout` (formulário + painel de marca com o template de
+  demonstração real emoldurado, chip "Grátis" e checklist) usado por
+  login, registo, recuperar e redefinir; erros em alerta estilizado.
+  `PasswordInput` (AuthExtras) com mostrar/ocultar palavra-passe
+  (novo `IconEyeOff`) nos 4 ecrãs aplicáveis.
+- **GoogleButton** via Supabase: `signInWithOAuth({provider:"google",
+  redirectTo: "<origin>/auth/callback?next=/dashboard"})` — o
+  callback existente troca o código por sessão; utilizadores novos
+  passam pelo gate de onboarding. **Activação (dashboard, fora do
+  código):** Supabase → Authentication → Providers → Google (Client
+  ID/Secret de um projecto Google Cloud) e Redirect URLs com
+  `https://angosocial.vercel.app/auth/callback` + wildcard de
+  previews. Até lá, o botão mostra erro na página e o login por
+  email não é afectado. Login com Apple não foi adicionado.
+- Template de demonstração (`landing-data.ts`): HERO_POST e
+  BRAND_POST redesenhados com eyebrow da marca, divisor coral,
+  brilhos decorativos (elipses com opacidade), chávena reposicionada
+  e rodapé informativo ("Aberto todos os dias · 7h–19h" no hero).
+  Verificado por render resvg aproximado (fontes diferem do Archivo).
+- Homepage: brilho suave atrás das provas do editor e do Brand Kit,
+  calendário com o dia actual destacado ("Hoje" em 23 Dez 2026) e
+  linha de gradiente no topo do footer.
+- Validação: typecheck limpo, lint 0 erros/214 warnings, build
+  local com stub restaurado (diff zero). Publicação única de todo o
+  PR por instrução expressa do utilizador ("publicar tudo de uma vez").

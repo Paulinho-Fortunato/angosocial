@@ -208,6 +208,14 @@ export const IconEye = (p: P) => (
   </svg>
 );
 
+export const IconEyeOff = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 4l16 16" />
+    <path d="M9.9 6.1A9.6 9.6 0 0 1 12 5.5c5.5 0 9.5 6.5 9.5 6.5a17.6 17.6 0 0 1-2.7 3.1M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18.5 12 18.5c1.2 0 2.3-.3 3.3-.7" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  </svg>
+);
+
 export const IconClock = (p: P) => (
   <svg {...base(p)}>
     <circle cx="12" cy="12" r="9" />

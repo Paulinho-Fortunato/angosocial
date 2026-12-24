@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -11,6 +11,29 @@ import { CanvasRenderer } from "@/components/CanvasRenderer";
 import { IconLayers, IconSearch, IconSparkle, IconStar } from "@/components/icons";
 import { cn, TEMPLATE_CATEGORIES } from "@/lib/utils";
 import type { Template } from "@/lib/types";
+
+const PENDING_KEY = "angosocial:pendingTemplate";
+
+function norm(s: string) {
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/stories/g, "story");
+}
+
+function canvasText(t: Template) {
+  const pages = t.data?.pages?.length ? t.data.pages : t.data ? [t.data] : [];
+  return pages
+    .flatMap((pg) => pg.elements ?? [])
+    .filter((e) => e.type === "text")
+    .map((e) => e.text ?? "")
+    .join(" ");
+}
+
+function queuePendingTemplate(id: string) {
+  try {
+    sessionStorage.setItem(PENDING_KEY, id);
+  } catch {
+    /* browser sem storage */
+  }
+}
 
 function TemplatesGrid() {
   const router = useRouter();
@@ -25,6 +48,7 @@ function TemplatesGrid() {
   const [cat, setCat] = useState(params.get("categoria") ?? "");
   const [pending, startTransition] = useTransition();
   const [userId, setUserId] = useState<string | null>(null);
+  const pendingHandled = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -55,19 +79,31 @@ function TemplatesGrid() {
     return TEMPLATE_CATEGORIES.filter((c) => present.has(c));
   }, [templates]);
 
-  const filtered = templates.filter((t) => {
-    const okCat = !cat || t.category === cat;
-    const s = q.trim().toLowerCase();
-    const okQ =
-      !s ||
-      t.name.toLowerCase().includes(s) ||
-      t.category.toLowerCase().includes(s) ||
-      t.tags.some((tag) => tag.toLowerCase().includes(s));
-    return okCat && okQ;
-  });
+  const filtered = (() => {
+    const tokens = norm(q)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => (w === "stories" ? "story" : w));
+    const scored = templates
+      .filter((t) => !cat || t.category === cat)
+      .map((t) => {
+        const hay = norm(`${t.name} ${t.category} ${(t.tags ?? []).join(" ")} ${canvasText(t)}`);
+        const score = tokens.filter(
+          (tok) => hay.includes(tok) || hay.includes(tok.replace(/s$/, ""))
+        ).length;
+        return { t, score };
+      })
+      .filter((x) => !tokens.length || x.score > 0);
+    // Com pesquisa: melhores correspondências primeiro — "promoção roupa"
+    // encontra a promoção genérica em vez de devolver zero.
+    if (tokens.length) scored.sort((a, b) => b.score - a.score);
+    return scored.map((x) => x.t);
+  })();
 
   async function toggleFav(t: Template) {
     if (!userId) {
+      queuePendingTemplate(t.id);
+      toast.push("Cria uma conta gratuita para guardares favoritos. Este template fica guardado para abrir após o registo.");
       router.push("/registo");
       return;
     }
@@ -93,6 +129,7 @@ function TemplatesGrid() {
 
   function createFromTemplate(t: Template) {
     if (!userId) {
+      queuePendingTemplate(t.id);
       router.push("/registo");
       return;
     }
@@ -116,12 +153,42 @@ function TemplatesGrid() {
     });
   }
 
+  // Modelo escolhido antes do registo (galeria pública / homepage):
+  // fica guardado no browser e abre no editor logo após a sessão existir.
+  useEffect(() => {
+    const fromParam = params.get("template");
+    if (fromParam && !userId) queuePendingTemplate(fromParam);
+  }, [params, userId]);
+
+  useEffect(() => {
+    if (pendingHandled.current || !userId || loading) return;
+    let pid: string | null = null;
+    try {
+      pid = sessionStorage.getItem(PENDING_KEY);
+    } catch {
+      /* sem storage */
+    }
+    if (!pid) pid = params.get("template");
+    if (!pid) return;
+    const t = templates.find((x) => x.id === pid);
+    if (!t) return;
+    pendingHandled.current = true;
+    try {
+      sessionStorage.removeItem(PENDING_KEY);
+    } catch {
+      /* sem storage */
+    }
+    createFromTemplate(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, loading, templates, params]);
+
   return (
     <div className="space-y-6">
       {!loading && !userId && (
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 font-extrabold">
-            <span className="grid h-8 w-8 place-items-center rounded-md bg-primary text-sm font-black text-white">A</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.svg" alt="" className="w-8 h-8" />
             AngoSocial
           </Link>
           <Link href="/" className="text-sm font-bold text-ink-2 hover:text-ink transition-colors">
@@ -142,7 +209,7 @@ function TemplatesGrid() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Pesquisar templates…"
+            placeholder="Pesquisar templates… (ex.: promoção, sumo, story)"
             aria-label="Pesquisar templates"
             className="bg-transparent text-sm w-full outline-none placeholder:text-ink-2/70"
           />
@@ -172,9 +239,10 @@ function TemplatesGrid() {
           </button>
         ))}
       </div>
+      <p className="sm:hidden -mt-2 text-[11px] text-ink-2">Desliza para ver todas as categorias →</p>
 
       {loading && (
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="card overflow-hidden animate-pulse">
               <div className="aspect-square bg-surface-2" />
@@ -223,20 +291,39 @@ function TemplatesGrid() {
           title="Sem resultados"
           text="Nenhum template corresponde à pesquisa. Tenta outra palavra ou limpa os filtros."
           action={
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setQ("");
-                setCat("");
-              }}
-            >
-              Limpar filtros
-            </Button>
+            <div className="flex flex-col items-center gap-3">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setQ("");
+                  setCat("");
+                }}
+              >
+                Limpar filtros
+              </Button>
+              {cats.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  <span className="text-xs text-ink-2 w-full">Ou experimenta uma categoria:</span>
+                  {cats.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => {
+                        setQ("");
+                        setCat(c);
+                      }}
+                      className="px-3 py-1 rounded-full text-xs font-bold border border-border bg-surface text-ink-2 transition-colors hover:border-primary hover:text-ink"
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           }
         />
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
         {filtered.map((t) => (
           <div key={t.id} className="group card overflow-hidden flex flex-col">
             <div className="relative">
@@ -253,9 +340,13 @@ function TemplatesGrid() {
               >
                 <IconStar width={15} height={15} fill={favs.has(t.id) ? "currentColor" : "none"} />
               </button>
-              {t.premium && (
+              {t.premium ? (
                 <span className="absolute top-2.5 left-2.5 text-[10px] font-extrabold uppercase tracking-wider px-2 py-1 rounded-md bg-ink text-bg">
                   Premium
+                </span>
+              ) : (
+                <span className="absolute top-2.5 left-2.5 text-[10px] font-extrabold uppercase tracking-wider px-2 py-1 rounded-md bg-ok/15 text-ok border border-ok/40">
+                  Grátis
                 </span>
               )}
               {!!t.data.pages?.length && (
@@ -276,7 +367,7 @@ function TemplatesGrid() {
                   disabled={pending}
                   onClick={() => createFromTemplate(t)}
                 >
-                  Usar template
+                  {userId ? "Usar template" : "Criar conta grátis para usar"}
                 </Button>
               </div>
             </div>
