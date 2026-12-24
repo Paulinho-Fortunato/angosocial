@@ -765,3 +765,40 @@ O autoguardado era obrigatório e contínuo. Agora:
   Em ≥640px mantém o dropdown absoluto à direita do sino
   (`w-[min(340px,…)]`, `max-h-[70dvh]`). O menu da conta ganhou o
   mesmo limite `w-[min(15rem,100vw-2rem)]` + rolagem por segurança.
+
+### Galeria de templates quase instantânea (carregamento server-side + cache)
+
+- **Antes**: `/templates` era 100% cliente — ao montar fazia
+  `templates select *` + `auth.getUser()` + `favorites` a partir do
+  browser e só depois construía ~35 `CanvasRenderer`; em telemóveis/
+  ligações lentas eram segundos de esqueleto.
+- **Agora** (`src/lib/templates-catalog.ts` + page server):
+  - `getCatalogTemplates()` com `"use cache"` (tag `templates`,
+    `stale 120s / revalidate 300s / expire 1800s`), cliente anon de
+    chave pública, só colunas necessárias, activos ordenados. Erro de
+    leitura não é cacheado — a página mostra o estado de erro.
+  - `page.tsx` (Server Component) resolve em paralelo catálogo
+    (cache), favoritos e `business_sector` do perfil (fallback:
+    primeira marca com sector, como antes). Sessão lida do cookie com
+    `getSession()` (sem rede; RLS/JWT validam nas queries seguintes).
+  - Os links de navegação fazem prefetch do RSC destas rotas, por
+    isso o clique em "Templates" encontra a resposta pronta.
+  - `loading.tsx` com esqueleto igual à grelha: feedback imediato
+    durante a resolução.
+- **Cliente** (`TemplatesGrid.tsx`): recebe `templates/favs/userId/
+  sector/loadError` por props (sem fetch ao montar); cartões
+  memoizados (`React.memo`, props primitivos `isFav/isNew`, callbacks
+  estáveis via `useCallback` + ref de favoritos); texto pesquisável
+  pré-calculado uma vez; contagens pré-calculadas.
+- **`LazyCanvas`**: o canvas de cada cartão só monta quando o cartão
+  está a ≤800px do viewport (IntersectionObserver); antes pinta uma
+  caixa com a proporção e o fundo (`doc.bg`) reais — zero saltos de
+  layout e nenhum custo de construir canvases fora do ecrã.
+- **Invalidação**: mutações bem-sucedidas em
+  `/api/admin/templates` (route handler) chamam
+  `revalidateTag("templates", "max")`, por isso criar/editar/
+  activar/premium/apagar aparece logo na galeria (TTL de 300s como
+  rede de segurança).
+- Validação: typecheck limpo, eslint limpo nos ficheiros tocados,
+  build OK com stub restaurado; smoke local do caminho público/erros
+  (200 com estado de erro quando a BD não responde).

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { requireAdmin, isUuid } from "@/lib/admin-server";
+import { TEMPLATES_TAG } from "@/lib/templates-catalog";
 
 /**
  * Gestão de templates oficiais pelo super-admin (papel `admin` verificado
@@ -45,7 +47,7 @@ function isCanvasDoc(v: unknown): v is Record<string, unknown> {
   );
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const ctx = await requireAdmin();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
   const { admin } = ctx;
@@ -231,4 +233,12 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ error: "Acção inválida." }, { status: 400 });
+}
+
+export async function POST(request: Request) {
+  const res = await handlePost(request);
+  // mutação bem-sucedida → a galeria pública volta a buscar o catálogo
+  // (cache de servidor em getCatalogTemplates, tag TEMPLATES_TAG)
+  if (res.status < 300) revalidateTag(TEMPLATES_TAG, "max");
+  return res;
 }
